@@ -21,3 +21,25 @@ describe('session', () => {
     expect(proposeSessionFix('A=1')).toBe('A=1\nSESSION_SAME_SITE=none\nSESSION_SECURE_COOKIE=true\n');
   });
 });
+
+describe('session edge cases', () => {
+  it('reads spaced, indented, exported, quoted and cased values', () => {
+    expect(checkSessionCookie('  SESSION_SAME_SITE = none \n SESSION_SECURE_COOKIE = true  \n').ok).toBe(true);
+    expect(checkSessionCookie('export SESSION_SAME_SITE=none\nexport SESSION_SECURE_COOKIE=true\n').ok).toBe(true);
+    expect(checkSessionCookie('SESSION_SAME_SITE="NONE"\nSESSION_SECURE_COOKIE=TRUE\n').ok).toBe(true);
+    expect(checkSessionCookie('SESSION_SAME_SITE="lax"\n').sameSite).toBe('lax');
+    expect(checkSessionCookie('SESSION_SAME_SITE=Strict\n').sameSite).toBe('Strict');
+  });
+  it('rewrites spaced, indented and exported lines without duplicating', () => {
+    const env = 'A=1\n  SESSION_SAME_SITE = lax\nexport SESSION_SECURE_COOKIE="false"\n';
+    const fixed = proposeSessionFix(env);
+    expect(fixed).toBe('A=1\nSESSION_SAME_SITE=none\nexport SESSION_SECURE_COOKIE=true\n');
+    expect(proposeSessionFix(fixed)).toBe(fixed);
+  });
+  it('rewrites every duplicate occurrence', () => {
+    const env = 'SESSION_SAME_SITE=none\nSESSION_SECURE_COOKIE=true\nSESSION_SAME_SITE=lax\n';
+    const fixed = proposeSessionFix(env);
+    expect(fixed).toBe('SESSION_SAME_SITE=none\nSESSION_SECURE_COOKIE=true\nSESSION_SAME_SITE=none\n');
+    expect(checkSessionCookie(fixed).ok).toBe(true);
+  });
+});
