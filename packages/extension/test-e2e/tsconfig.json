@@ -1,0 +1,5 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "composite": false, "declaration": false, "module": "Preserve", "moduleResolution": "Bundler", "types": ["node", "vscode", "mocha"] },
+  "include": ["*.ts"]
+}

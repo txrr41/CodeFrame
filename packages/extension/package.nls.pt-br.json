@@ -1,0 +1,4 @@
+{
+  "description": "Veja o seu site Vue rodando num canvas dentro do VS Code e vá de qualquer elemento até o código dele.",
+  "codeframe.open.title": "Codeframe: Abrir canvas"
+}

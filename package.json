@@ -11,8 +11,8 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -b && npm run typecheck -w @codeframe/webview",
-    "build": "tsc -b && npm run build -w @codeframe/webview"
+    "typecheck": "tsc -b && tsc -p packages/extension/test-e2e && npm run typecheck -w @codeframe/webview",
+    "build": "tsc -b && npm run build -w codeframe"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

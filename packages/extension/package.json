@@ -1,14 +1,50 @@
 {
   "name": "codeframe",
+  "displayName": "Codeframe",
+  "description": "%description%",
   "version": "0.1.0",
+  "publisher": "codeframe",
   "private": true,
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/vite.config.*"
+  ],
+  "l10n": "./l10n",
+  "contributes": {
+    "commands": [
+      {
+        "command": "codeframe.open",
+        "title": "%codeframe.open.title%"
+      }
+    ]
+  },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "build": "tsc -b && npm run build -w @codeframe/webview && node esbuild.mjs",
+    "build:e2e": "node esbuild.mjs --e2e",
+    "test:e2e": "npm run build && npm run build:e2e && node test-e2e/run.mjs"
   },
   "dependencies": {
     "@codeframe/adapter-laravel-inertia": "^0.1.0",
     "@codeframe/core": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/vscode": "~1.95.0",
+    "@vscode/test-electron": "^3.1.0",
+    "esbuild": "^0.28.2",
+    "mocha": "^10.8.2"
   }
 }

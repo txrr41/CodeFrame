@@ -5,3 +5,7 @@ dist/
 *.tsbuildinfo
 .superpowers/
 .worktrees/
+.vscode-test/
+packages/extension/media/
+packages/extension/out/
+packages/extension/out-e2e/

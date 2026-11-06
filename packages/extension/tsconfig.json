@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "outDir": "dist", "rootDir": "src", "types": ["node"] },
+  "compilerOptions": { "outDir": "out", "rootDir": "src", "types": ["node", "vscode"] },
   "include": ["src"],
   "references": [{ "path": "../core" }, { "path": "../adapter-laravel-inertia" }]
 }

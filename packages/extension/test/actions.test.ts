@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import * as vscode from 'vscode';
+import { files as fsFiles, resetStub, Uri, window } from './vscode-stub.js';
+import { applySessionFix, copyPath, installPlugin, openInEditor, pickDevCommand, ProposalProvider, runDev } from '../src/actions.js';
+
+const root = '/work/app';
+const files = (map: Record<string, string>) => (path: string) => (path.startsWith(`${root}/`) ? (map[path.slice(root.length + 1)] ?? null) : null);
+const executeCalls = () => (vscode.commands.executeCommand as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+
+beforeEach(() => resetStub());
+
+describe('pickDevCommand', () => {
+  it('prefers composer dev when composer.json has scripts.dev', () => {
+    expect(pickDevCommand(root, files({ 'composer.json': '{"scripts":{"dev":"x"}}', 'package.json': '{"scripts":{"dev":"vp dev"}}' }))).toEqual({ cmd: 'composer dev' });
+  });
+  it('falls back to npm run dev', () => {
+    expect(pickDevCommand(root, files({ 'package.json': '{"scripts":{"dev":"vite"}}' }))).toEqual({ cmd: 'npm run dev' });
+  });
+  it('returns null without a dev script', () => {
+    expect(pickDevCommand(root, files({}))).toBeNull();
+  });
+  it('ignores composer.json without scripts.dev and broken json', () => {
+    expect(pickDevCommand(root, files({ 'composer.json': '{"scripts":{"test":"x"}}', 'package.json': '{"scripts":{"dev":"vite"}}' }))).toEqual({ cmd: 'npm run dev' });
+    expect(pickDevCommand(root, files({ 'composer.json': '{oops', 'package.json': 'nope' }))).toBeNull();
+  });
+});
+
+describe('runDev', () => {
+  it('creates the "Codeframe: dev" terminal once and only sends the command', () => {
+    const read = files({ 'package.json': '{"scripts":{"dev":"vite"}}' });
+    runDev(root, read);
+    runDev(root, read);
+    expect(window.createTerminal).toHaveBeenCalledTimes(1);
+    expect(window.createTerminal).toHaveBeenCalledWith(expect.objectContaining({ name: 'Codeframe: dev', cwd: root }));
+    expect(window.terminals[0].sendText.mock.calls).toEqual([['npm run dev'], ['npm run dev']]);
+  });
+  it('explains when there is no dev script and opens no terminal', () => {
+    runDev(root, files({}));
+    expect(window.createTerminal).not.toHaveBeenCalled();
+    expect(window.showInformationMessage).toHaveBeenCalledWith(expect.stringContaining('dev'));
+  });
+});
+
+describe('openInEditor / copyPath', () => {
+  it('opens the file beside at line and column (1-based in, 0-based out)', async () => {
+    await openInEditor(root, { file: 'src/App.vue', line: 12, column: 5 });
+    const [doc, opts] = window.showTextDocument.mock.calls[0] as [{ uri: Uri }, { viewColumn: number; selection: vscode.Range }];
+    expect(doc.uri.path).toBe('/work/app/src/App.vue');
+    expect(opts.viewColumn).toBe(vscode.ViewColumn.Beside);
+    expect(opts.selection.start).toMatchObject({ line: 11, character: 4 });
+  });
+  it('refuses paths outside the project', async () => {
+    await openInEditor(root, { file: '../../etc/passwd', line: 1, column: 1 });
+    expect(window.showTextDocument).not.toHaveBeenCalled();
+  });
+  it('copies file:line', async () => {
+    await copyPath({ file: 'src/App.vue', line: 12 });
+    expect(vscode.env.clipboard.writeText).toHaveBeenCalledWith('src/App.vue:12');
+  });
+});
+
+describe('installPlugin', () => {
+  it('only explains the manual install and copies the command on request', async () => {
+    window.showInformationMessage.mockResolvedValueOnce('Copy');
+    await installPlugin();
+    const [msg] = window.showInformationMessage.mock.calls[0] as [string];
+    expect(msg).toContain('npm install -D @codeframe/vite-plugin');
+    expect(msg).toContain('codeframe()');
+    expect(vscode.env.clipboard.writeText).toHaveBeenCalledWith('npm install -D @codeframe/vite-plugin');
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('applySessionFix', () => {
+  const env = 'APP_NAME=x\nSESSION_SAME_SITE=lax\n';
+  const fixed = 'APP_NAME=x\nSESSION_SAME_SITE=none\nSESSION_SECURE_COOKIE=true\n';
+
+  it('shows the diff, asks with a modal and writes only .env on confirm', async () => {
+    fsFiles.set('/work/app/.env', env);
+    const proposals = new ProposalProvider();
+    window.showWarningMessage.mockResolvedValueOnce('Apply');
+    expect(await applySessionFix(root, proposals)).toBe(true);
+    const diff = executeCalls().find((c) => c[0] === 'vscode.diff')!;
+    expect((diff[1] as Uri).path).toBe('/work/app/.env');
+    expect(proposals.provideTextDocumentContent(diff[2] as never)).toBe(fixed);
+    const [question, opts] = window.showWarningMessage.mock.calls[0] as [string, { modal: boolean }];
+    expect(question).toBe('Apply local session fix?');
+    expect(opts.modal).toBe(true);
+    expect(fsFiles.get('/work/app/.env')).toBe(fixed);
+    expect(vscode.workspace.fs.writeFile).toHaveBeenCalledTimes(1);
+  });
+  it('writes nothing when cancelled', async () => {
+    fsFiles.set('/work/app/.env', env);
+    expect(await applySessionFix(root, new ProposalProvider())).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+    expect(fsFiles.get('/work/app/.env')).toBe(env);
+  });
+  it('writes nothing when .env changed while the diff was open', async () => {
+    fsFiles.set('/work/app/.env', env);
+    window.showWarningMessage.mockImplementationOnce(async () => {
+      fsFiles.set('/work/app/.env', 'APP_NAME=changed\n');
+      return 'Apply';
+    });
+    expect(await applySessionFix(root, new ProposalProvider())).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+  it('explains when there is no .env', async () => {
+    expect(await applySessionFix(root, new ProposalProvider())).toBe(false);
+    expect(window.showWarningMessage).not.toHaveBeenCalled();
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+});

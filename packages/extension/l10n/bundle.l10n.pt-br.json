@@ -1,0 +1,21 @@
+{
+  ".env ↔ local session fix (Codeframe)": ".env ↔ ajuste local de sessão (Codeframe)",
+  ".env changed while the diff was open. Nothing was written; try again.": "O .env mudou enquanto a comparação estava aberta. Nada foi gravado; tente de novo.",
+  "Apply": "Aplicar",
+  "Apply local session fix?": "Aplicar ajuste local de sessão?",
+  "Click to open the canvas.": "Clique para abrir o canvas.",
+  "Codeframe could not find the source of this element. Save the file and try again.": "O Codeframe não achou o código deste elemento. Salve o arquivo e tente de novo.",
+  "Codeframe could not read {0}.": "O Codeframe não conseguiu ler {0}.",
+  "Codeframe only opens files inside the project.": "O Codeframe só abre arquivos de dentro do projeto.",
+  "Codeframe: everything is running": "Codeframe: tudo rodando",
+  "Codeframe: something is not working": "Codeframe: algo não está funcionando",
+  "Codeframe: something needs attention": "Codeframe: algo precisa de atenção",
+  "Codeframe: status unknown": "Codeframe: estado desconhecido",
+  "Copy": "Copiar",
+  "Install the Codeframe Vite plugin: run \"{0}\", then import codeframe from \"@codeframe/vite-plugin\" and add codeframe() to the plugins in vite.config.": "Instale o plugin do Vite do Codeframe: rode \"{0}\", importe codeframe de \"@codeframe/vite-plugin\" e adicione codeframe() aos plugins do vite.config.",
+  "No .env file found in the project.": "Nenhum arquivo .env no projeto.",
+  "No dev script found. Add a \"dev\" script to package.json (or composer.json) and start the project yourself.": "Nenhum script \"dev\" encontrado. Adicione um script \"dev\" ao package.json (ou ao composer.json) e rode o projeto você mesmo.",
+  "Open a folder with a Vite project to use Codeframe.": "Abra uma pasta com um projeto Vite para usar o Codeframe.",
+  "Sets SESSION_SAME_SITE=none and SESSION_SECURE_COOKIE=true in .env so the login works inside the canvas. Only this local .env is changed.": "Define SESSION_SAME_SITE=none e SESSION_SECURE_COOKIE=true no .env para o login funcionar dentro do canvas. Só este .env local muda.",
+  "The local session settings are already adjusted.": "A sessão local já está ajustada."
+}
