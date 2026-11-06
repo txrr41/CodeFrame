@@ -1,0 +1,12 @@
+{
+  "name": "@codeframe/adapter-laravel-inertia",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -b"
+  }
+}

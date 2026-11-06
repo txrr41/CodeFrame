@@ -3,14 +3,19 @@
   "private": true,
   "version": "0.0.0",
   "license": "MIT",
-  "engines": { "node": ">=20" },
-  "workspaces": ["packages/*"],
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -b",
     "build": "tsc -b"
   },
   "devDependencies": {
+    "@types/node": "^20.19.43",
     "typescript": "^5.6.0",
     "vitest": "^3.2.0"
   }

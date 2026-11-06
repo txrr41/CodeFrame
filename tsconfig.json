@@ -1,4 +1,4 @@
 {
   "files": [],
-  "references": [{ "path": "packages/core" }, { "path": "packages/adapter-vue" }]
+  "references": [{ "path": "packages/core" }, { "path": "packages/adapter-vue" }, { "path": "packages/adapter-laravel-inertia" }]
 }
