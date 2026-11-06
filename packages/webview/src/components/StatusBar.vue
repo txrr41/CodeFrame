@@ -102,7 +102,7 @@ async function close() {
   display: flex;
   align-items: center;
   height: var(--cf-statusbar-h);
-  padding: 0 4px;
+  padding: 0 2px;
   border-top: 1px solid var(--cf-border);
   background: var(--cf-panel);
 }
@@ -119,7 +119,7 @@ async function close() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  height: var(--cf-control-h);
   padding: 0 8px;
   border: 1px solid transparent;
   border-radius: var(--cf-radius);
@@ -166,7 +166,7 @@ async function close() {
   border: 1px solid var(--cf-widget-border);
   border-radius: var(--cf-radius);
   background: var(--cf-widget);
-  box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  box-shadow: 0 4px 16px var(--cf-shadow);
 }
 
 .cf-status__detail-head {

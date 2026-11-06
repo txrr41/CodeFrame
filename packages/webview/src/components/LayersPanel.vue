@@ -23,7 +23,16 @@ export function flattenTree(tree: TreeNode[], entries: Record<string, SourceEntr
 import { computed, nextTick, ref, watch } from 'vue';
 import { t } from '../i18n';
 
-const props = defineProps<{ tree: TreeNode[]; entries: Record<string, SourceEntry>; selectedKey: string | null }>();
+const props = withDefaults(
+  defineProps<{
+    tree: TreeNode[];
+    entries: Record<string, SourceEntry>;
+    selectedKey: string | null;
+    /** False in navigate mode: the selection is kept (arrows move from it) but not shown. */
+    showSelection?: boolean;
+  }>(),
+  { showSelection: true },
+);
 const emit = defineEmits<{ select: [key: string] }>();
 
 const rows = computed(() => flattenTree(props.tree, props.entries));
@@ -73,7 +82,7 @@ watch(
         role="treeitem"
         :data-key="row.key"
         :aria-level="row.depth"
-        :aria-selected="row.key === selectedKey"
+        :aria-selected="showSelection && row.key === selectedKey"
         :tabindex="row.key === focusKey ? 0 : -1"
         :style="{ '--cf-depth': row.depth - 1 }"
         @click="emit('select', row.key)"

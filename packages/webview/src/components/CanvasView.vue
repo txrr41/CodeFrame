@@ -106,6 +106,17 @@ watch(
   },
 );
 
+// A new token (the dev server restarted) needs a new handshake, even with the same app URL.
+watch(
+  () => props.token,
+  () => {
+    ready.value = false;
+    rects.value = {};
+    hoverKey.value = null;
+    send({ type: 'cf:hello', token: props.token });
+  },
+);
+
 watch(
   () => props.selectedKey,
   (key) => {

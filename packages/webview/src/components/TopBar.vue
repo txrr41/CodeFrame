@@ -113,7 +113,7 @@ const emit = defineEmits<{ 'update:mode': [mode: Mode] }>();
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: var(--cf-control-h);
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--cf-radius);

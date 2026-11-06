@@ -90,7 +90,7 @@ function trapTab(e: KeyboardEvent) {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--cf-backdrop);
 }
 
 .cf-peek {
@@ -101,7 +101,7 @@ function trapTab(e: KeyboardEvent) {
   border: 1px solid var(--cf-widget-border);
   border-radius: 6px;
   background: var(--cf-widget);
-  box-shadow: 0 8px 32px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  box-shadow: 0 8px 32px var(--cf-shadow);
 }
 
 .cf-peek__head {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Mode, NodeRef, RuntimeInfo, SourceEntry, StatusItem, TreeNode } from '@codeframe/core';
 import { useBridge } from './bridge';
 import { setLocale, t } from './i18n';
@@ -23,6 +23,7 @@ const mode = ref<Mode>('navigate');
 const selected = ref<NodeRef | null>(null);
 const pendingSnippet = ref<string | null>(null);
 const snippet = ref<Snippet | null>(null);
+const inspector = ref<InstanceType<typeof InspectorPanel> | null>(null);
 
 const editing = computed(() => mode.value === 'edit');
 
@@ -72,6 +73,18 @@ function selectKey(key: string | null) {
   selected.value = node ? toRef(node) : null;
 }
 
+/** Picking a layer is an edit action: in navigate mode it switches to edit first. */
+function onLayerSelect(key: string) {
+  mode.value = 'edit';
+  selectKey(key);
+}
+
+async function closePeek() {
+  snippet.value = null;
+  await nextTick();
+  inspector.value?.focusViewCode();
+}
+
 function onRuntimeSelect(node: NodeRef | null) {
   selected.value = node;
 }
@@ -115,7 +128,7 @@ function isTyping(target: EventTarget | null): boolean {
 
 function onKeydown(e: KeyboardEvent) {
   if (e.defaultPrevented || isTyping(e.target) || snippet.value) return;
-  if ((e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if ((e.key === 'e' || e.key === 'E') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     mode.value = editing.value ? 'navigate' : 'edit';
   } else if (e.key === 'Escape' && editing.value && selected.value) {
@@ -155,7 +168,10 @@ onBeforeUnmount(() => {
   <div class="cf-app" :class="{ 'cf-app--editing': editing }">
     <TopBar v-model:mode="mode" class="cf-app__top" :page="runtime?.appUrl ?? null" />
 
-    <LayersPanel class="cf-app__left" :tree="tree" :entries="entries" :selected-key="editing ? (selected?.key ?? null) : null" @select="selectKey" />
+    <LayersPanel class="cf-app__left" :tree="tree" :entries="entries" :selected-key="selected?.key ?? null"
+      :show-selection="editing"
+      @select="onLayerSelect"
+    />
 
     <main class="cf-app__canvas" :aria-label="t('canvas.label')">
       <SystemStopped v-if="blocking" :item="blocking" @run-dev="onStatusAction('runDev')" />
@@ -174,6 +190,7 @@ onBeforeUnmount(() => {
 
     <InspectorPanel
       v-if="editing"
+      ref="inspector"
       class="cf-app__right"
       :node="selected"
       :entries="entries"
@@ -191,7 +208,7 @@ onBeforeUnmount(() => {
       :text="snippet.text"
       @open-in-editor="openInEditor"
       @copy-path="copyPath"
-      @close="snippet = null"
+      @close="closePeek"
     />
   </div>
 </template>

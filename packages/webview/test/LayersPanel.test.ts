@@ -130,6 +130,56 @@ describe('App selection', () => {
     expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:selectByKey', key: 'aaaaaaa#0' }, 'http://localhost:5173');
   });
 
+  it('a layer click in navigate mode switches to edit and selects it', async () => {
+    const { w, runtimePost } = await mountApp();
+    expect(w.get('[data-test=mode-navigate]').attributes('aria-pressed')).toBe('true');
+    await w.get('[role=treeitem][data-key="aaaaaaa#0"]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-test=mode-edit]').attributes('aria-pressed')).toBe('true');
+    expect(w.get('[role=treeitem][aria-selected=true]').attributes('data-key')).toBe('aaaaaaa#0');
+    expect(w.get('[data-test=inspector]').text()).toContain('src/App.vue:5');
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:setMode', mode: 'edit' }, 'http://localhost:5173');
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:selectByKey', key: 'aaaaaaa#0' }, 'http://localhost:5173');
+  });
+
+  it('arrow keys in navigate mode move from the kept selection and switch to edit', async () => {
+    const { w } = await mountApp();
+    await selectNode(w, 'aaaaaaa#0');
+    await w.get('[data-test=mode-navigate]').trigger('click');
+    expect(w.find('[role=treeitem][aria-selected=true]').exists()).toBe(false);
+    await w.get('[role=tree]').trigger('keydown', { key: 'ArrowDown' });
+    await flushPromises();
+    expect(w.get('[data-test=mode-edit]').attributes('aria-pressed')).toBe('true');
+    expect(w.get('[role=treeitem][aria-selected=true]').attributes('data-key')).toBe('bbbbbbb#0');
+  });
+
+  it('re-handshakes when the token changes for the same app', async () => {
+    const { runtimePost } = await mountApp();
+    runtimePost.mockClear();
+    ext({
+      type: 'state',
+      items: [{ id: 'system', level: 'ok', labelKey: 'status.system', detailKey: 'status.system.ok' }],
+      runtime: { viteUrl: 'http://localhost:5173', appUrl: 'http://localhost:5173/', pid: 2, pluginVersion: '0.1.0', framework: 'vue-vite', token: 'tok2' },
+    });
+    await flushPromises();
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:hello', token: 'tok2' }, 'http://localhost:5173');
+  });
+
+  it('closing the peek returns focus to View code', async () => {
+    const { w } = await mountApp();
+    await selectNode(w, 'aaaaaaa#0');
+    const view = w.get('[data-test=view-code]').element as HTMLButtonElement;
+    view.focus();
+    await w.get('[data-test=view-code]').trigger('click');
+    // A browser blurs a button when it becomes disabled.
+    view.blur();
+    ext({ type: 'snippet', id: 'aaaaaaa', file: 'src/App.vue', line: 5, startLine: 2, text: 'a\nb\nc\n<button/>' });
+    await flushPromises();
+    await w.get('[data-test=close]').trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(w.get('[data-test=view-code]').element);
+  });
+
   it('Esc selects the parent', async () => {
     const { w } = await mountApp();
     await selectNode(w, 'aaaaaaa#0');

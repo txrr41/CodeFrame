@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type { NodeRef, SourceEntry } from '@codeframe/core';
 import { t } from '../i18n';
 
 const props = defineProps<{ node: NodeRef | null; entries: Record<string, SourceEntry>; loading: boolean }>();
 const emit = defineEmits<{ viewCode: [id: string] }>();
+
+const viewButton = ref<HTMLButtonElement | null>(null);
+/** The button is disabled (and blurred by the browser) while loading, so the opener cannot rely on activeElement. */
+defineExpose({ focusViewCode: () => viewButton.value?.focus() });
 
 /** Same rule as the runtime: the element's own id, else the outermost component use. */
 const primaryId = computed(() => props.node?.ownId ?? props.node?.useIds[0] ?? null);
@@ -51,6 +55,7 @@ const flags = computed(() => {
 
         <button
           type="button"
+          ref="viewButton"
           data-test="view-code"
           class="cf-btn cf-btn--primary cf-inspector__view"
           :disabled="loading"

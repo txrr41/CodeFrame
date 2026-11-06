@@ -52,6 +52,14 @@ describe('App', () => {
     expect(w.get('[data-test=mode-navigate]').attributes('aria-pressed')).toBe('true');
   });
 
+  it('E ignores key repeat', async () => {
+    w = mount(App, { attachTo: document.body });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', repeat: true }));
+    await flushPromises();
+    expect(w.get('[data-test=mode-edit]').attributes('aria-pressed')).toBe('true');
+  });
+
   it('follows setLocale from the extension', async () => {
     w = mount(App, { attachTo: document.body });
     ext({ type: 'setLocale', locale: 'pt-BR' });

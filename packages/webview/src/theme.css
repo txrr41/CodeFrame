@@ -5,7 +5,7 @@
 :root {
   --cf-accent: #6D4DFF;
   --cf-on-accent: #ffffff;
-  --cf-accent-hover: #5a3df0;
+  --cf-accent-hover: color-mix(in srgb, var(--cf-accent) 86%, black);
 
   --cf-bg: var(--vscode-editor-background, #1e1e1e);
   --cf-panel: var(--vscode-sideBar-background, #252526);
@@ -22,10 +22,13 @@
   --cf-widget: var(--vscode-editorWidget-background, #252526);
   --cf-widget-border: var(--vscode-editorWidget-border, var(--cf-border));
   --cf-code-bg: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.1));
-  --cf-line-highlight: var(--vscode-editor-lineHighlightBackground, rgba(109, 77, 255, 0.16));
+  --cf-line-highlight: var(--vscode-editor-lineHighlightBackground, color-mix(in srgb, var(--cf-accent) 16%, transparent));
   --cf-canvas: var(--vscode-editorGroup-emptyBackground, var(--cf-bg));
   /* Pages without a background render like a browser tab would. */
   --cf-frame-bg: #ffffff;
+  /* Shadows and the modal backdrop follow the theme's widget shadow. */
+  --cf-shadow: var(--vscode-widget-shadow, color-mix(in srgb, black 36%, transparent));
+  --cf-backdrop: var(--cf-shadow);
   --cf-contrast-border: var(--vscode-contrastBorder, transparent);
 
   --cf-ok: var(--vscode-testing-iconPassed, #73c991);
@@ -39,7 +42,7 @@
 
   --cf-control-h: 28px;
   --cf-topbar-h: 40px;
-  --cf-statusbar-h: 28px;
+  --cf-statusbar-h: 32px;
   --cf-side-w: 280px;
   --cf-radius: 4px;
   --cf-gap: 8px;
