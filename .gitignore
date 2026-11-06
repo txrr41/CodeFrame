@@ -9,3 +9,4 @@ dist/
 packages/extension/media/
 packages/extension/out/
 packages/extension/out-e2e/
+fixtures/.smoke-tmp/
