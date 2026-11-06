@@ -10,11 +10,11 @@ export type Picker = {
   dispose(): void;
 };
 
-function toRef(el: Element, keys: Map<Element, string>): NodeRef | null {
-  const key = keys.get(el);
-  if (!key) return null;
-  const { ownId, useIds } = readIds(el);
-  const ref: NodeRef = { key, useIds };
+type Tracked = { el: Element; key: string };
+
+function toRef(t: Tracked): NodeRef {
+  const { ownId, useIds } = readIds(t.el);
+  const ref: NodeRef = { key: t.key, useIds };
   if (ownId !== undefined) ref.ownId = ownId;
   return ref;
 }
@@ -27,65 +27,82 @@ function rectOf(el: Element): Rect | null {
 
 export function createPicker(win: Window, bridge: Bridge): Picker {
   const doc = win.document;
-  let hovered: Element | null = null;
-  let selected: Element | null = null;
+  let hovered: Tracked | null = null;
+  let selected: Tracked | null = null;
   let frame = 0;
+
+  // Key map for the whole document, rebuilt lazily after DOM changes (never per pointer event).
+  let keys: Map<Element, string> | null = null;
+  const getKeys = () => (keys ??= computeKeys(doc));
 
   const active = () => bridge.isReady() && bridge.getMode() === 'edit';
 
-  /** Nearest element (itself or ancestor) that has an id. */
-  const taggedFrom = (target: EventTarget | null, keys: Map<Element, string>): Element | null => {
+  /** Nearest element (itself or ancestor) that has an id. Cheap: no document scan. */
+  const taggedFrom = (target: EventTarget | null): Element | null => {
     for (let el = target instanceof Element ? target : null; el; el = el.parentElement) {
-      if (keys.has(el)) return el;
+      if (primaryId(readIds(el))) return el;
     }
     return null;
   };
 
-  const sendRect = (el: Element | null) => {
-    if (!el) return;
-    const key = computeKeys(doc).get(el);
-    if (key) bridge.send({ type: 'cf:rect', key, rect: rectOf(el) });
+  const track = (el: Element | null): Tracked | null => {
+    const key = el && getKeys().get(el);
+    return el && key ? { el, key } : null;
+  };
+
+  const sendRect = (t: Tracked | null) => {
+    if (t) bridge.send({ type: 'cf:rect', key: t.key, rect: rectOf(t.el) });
+  };
+
+  /** Re-validates a tracked element; reports rect null for the old key when it is gone. */
+  const refresh = (t: Tracked | null): Tracked | null => {
+    if (!t) return null;
+    const key = t.el.isConnected ? getKeys().get(t.el) : undefined;
+    if (key) return key === t.key ? t : { el: t.el, key };
+    bridge.send({ type: 'cf:rect', key: t.key, rect: null });
+    return null;
   };
 
   const setHover = (el: Element | null) => {
-    if (el === hovered) return;
-    hovered = el;
-    const keys = computeKeys(doc);
-    bridge.send({ type: 'cf:hover', node: el ? toRef(el, keys) : null });
-    sendRect(el);
+    if (el === (hovered?.el ?? null)) return;
+    hovered = track(el);
+    bridge.send({ type: 'cf:hover', node: hovered ? toRef(hovered) : null });
+    sendRect(hovered);
   };
 
   const onPointerMove = (e: Event) => {
-    if (!active()) return;
-    setHover(taggedFrom(e.target, computeKeys(doc)));
+    if (active()) setHover(taggedFrom(e.target));
   };
 
   const onPointerLeave = () => {
     if (active()) setHover(null);
   };
 
-  const onClick = (e: Event) => {
-    if (!active()) return;
+  const swallow = (e: Event) => {
     e.preventDefault();
     e.stopPropagation();
-    const keys = computeKeys(doc);
-    const el = taggedFrom(e.target, keys);
-    selected = el;
-    sendRect(el);
-    bridge.send({ type: 'cf:select', node: el ? toRef(el, keys) : null });
   };
 
-  const onSubmit = (e: Event) => {
+  const onClick = (e: Event) => {
     if (!active()) return;
-    e.preventDefault();
-    e.stopPropagation();
+    swallow(e);
+    selected = track(taggedFrom(e.target));
+    sendRect(selected);
+    bridge.send({ type: 'cf:select', node: selected ? toRef(selected) : null });
+  };
+
+  // Other activations that would act on the app instead of selecting.
+  const onBlocked = (e: Event) => {
+    if (active()) swallow(e);
   };
 
   const flushRects = () => {
     frame = 0;
     if (!bridge.isReady()) return;
+    selected = refresh(selected);
+    hovered = refresh(hovered);
     sendRect(selected);
-    if (hovered && hovered !== selected) sendRect(hovered);
+    if (hovered && hovered.el !== selected?.el) sendRect(hovered);
   };
 
   const scheduleRects = () => {
@@ -93,23 +110,26 @@ export function createPicker(win: Window, bridge: Bridge): Picker {
     frame = win.requestAnimationFrame(flushRects);
   };
 
+  const observer = new MutationObserver(() => {
+    keys = null;
+    scheduleRects();
+  });
+  observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-cf'] });
+
   const opts = { capture: true } as const;
+  const blocked = ['submit', 'auxclick', 'mousedown', 'pointerdown'] as const;
   doc.addEventListener('pointermove', onPointerMove, opts);
   doc.addEventListener('pointerleave', onPointerLeave, opts);
   doc.addEventListener('click', onClick, opts);
-  doc.addEventListener('submit', onSubmit, opts);
+  for (const type of blocked) doc.addEventListener(type, onBlocked, opts);
   win.addEventListener('scroll', scheduleRects, { capture: true, passive: true });
   win.addEventListener('resize', scheduleRects, { passive: true });
 
   return {
     selectByKey(key) {
-      if (key === null) {
-        selected = null;
-        return;
-      }
-      const el = [...computeKeys(doc)].find(([, k]) => k === key)?.[0] ?? null;
-      selected = el;
-      sendRect(el);
+      const el = key === null ? null : ([...getKeys()].find(([, k]) => k === key)?.[0] ?? null);
+      selected = track(el);
+      sendRect(selected);
     },
     clearHover() {
       setHover(null);
@@ -117,10 +137,11 @@ export function createPicker(win: Window, bridge: Bridge): Picker {
     scheduleRects,
     dispose() {
       if (frame) win.cancelAnimationFrame(frame);
+      observer.disconnect();
       doc.removeEventListener('pointermove', onPointerMove, opts);
       doc.removeEventListener('pointerleave', onPointerLeave, opts);
       doc.removeEventListener('click', onClick, opts);
-      doc.removeEventListener('submit', onSubmit, opts);
+      for (const type of blocked) doc.removeEventListener(type, onBlocked, opts);
       win.removeEventListener('scroll', scheduleRects, { capture: true });
       win.removeEventListener('resize', scheduleRects);
     },

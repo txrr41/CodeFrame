@@ -57,3 +57,16 @@ it('ignores malformed messages', () => {
   env.post('cf:setMode');
   expect(bridge.getMode()).toBe('navigate');
 });
+
+it('rejects a hello whose origin is "null"', () => {
+  env.post({ type: 'cf:hello', token: 'tok' }, 'null');
+  expect(env.parentPost).not.toHaveBeenCalled();
+});
+
+it('pins the first origin and ignores a hello from another one', () => {
+  env.hello();
+  env.post({ type: 'cf:hello', token: 'tok' }, 'https://other.test');
+  expect(env.parentPost).toHaveBeenCalledTimes(1);
+  env.post({ type: 'cf:setMode', mode: 'edit' }, 'https://other.test');
+  expect(bridge.getMode()).toBe('navigate');
+});

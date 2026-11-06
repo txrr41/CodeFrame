@@ -56,6 +56,9 @@ export function createBridge(win: Window, token: string, handlers: BridgeHandler
 
     if (msg.type === 'cf:hello') {
       if (msg.token !== token) return;
+      // postMessage(msg, "null") throws, and a second origin must not take over the channel.
+      if (!event.origin || event.origin === 'null') return;
+      if (hostOrigin !== null && event.origin !== hostOrigin) return;
       hostOrigin = event.origin;
       send({ type: 'cf:ready', token });
       handlers.onReady?.();

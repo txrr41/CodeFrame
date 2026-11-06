@@ -10,6 +10,7 @@ export type { Mode } from '@codeframe/core';
 
 const STARTED = Symbol.for('codeframe.runtime.started');
 const TREE_DEBOUNCE_MS = 150;
+const TREE_MAX_WAIT_MS = 500;
 
 /**
  * Starts the in-app runtime. Does nothing outside an iframe and does nothing twice.
@@ -22,16 +23,21 @@ export function startRuntime(opts: { token: string; version: string }): void {
 
   let picker: Picker | undefined;
   let treeTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingSince: number | undefined;
 
   const sendTree = () => {
     treeTimer = undefined;
+    pendingSince = undefined;
     bridge.send({ type: 'cf:tree', tree: buildTree(win.document.documentElement) });
     picker?.scheduleRects();
   };
   const scheduleTree = () => {
     if (!bridge.isReady()) return;
+    // Trailing debounce, but never wait longer than the max wait while mutations keep coming.
+    const now = Date.now();
+    pendingSince ??= now;
     clearTimeout(treeTimer);
-    treeTimer = setTimeout(sendTree, TREE_DEBOUNCE_MS);
+    treeTimer = setTimeout(sendTree, Math.min(TREE_DEBOUNCE_MS, Math.max(0, pendingSince + TREE_MAX_WAIT_MS - now)));
   };
 
   const bridge = createBridge(win, opts.token, {
@@ -48,5 +54,6 @@ export function startRuntime(opts: { token: string; version: string }): void {
     childList: true,
     subtree: true,
     attributes: true,
+    attributeFilter: ['data-cf'],
   });
 }

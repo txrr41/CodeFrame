@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBridge } from '../src/bridge.js';
 import { createPicker } from '../src/picker.js';
 import { click, setupParent, submit } from './helpers.js';
@@ -83,4 +83,51 @@ it('selects by key and reports its rect; clearHover clears', () => {
   link.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
   env.post({ type: 'cf:clearHover' });
   expect(env.parentPost).toHaveBeenLastCalledWith({ type: 'cf:hover', node: null }, 'vscode-webview://abc');
+});
+
+it.each(['auxclick', 'mousedown', 'pointerdown'])('edit mode swallows %s, navigate mode does not', (type) => {
+  env.hello();
+  const fire = () => {
+    const ev = new MouseEvent(type, { bubbles: true, cancelable: true });
+    link.dispatchEvent(ev);
+    return ev;
+  };
+  expect(fire().defaultPrevented).toBe(false);
+  bridge.setMode('edit');
+  expect(fire().defaultPrevented).toBe(true);
+});
+
+it('does not rescan the document on pointer events once keys are cached', () => {
+  env.hello();
+  bridge.setMode('edit');
+  click(link); // builds the cache
+  const spy = vi.spyOn(document, 'querySelectorAll');
+  for (const el of [link, form, form.querySelector('button')!, link]) {
+    el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+  }
+  expect(spy).not.toHaveBeenCalled();
+  spy.mockRestore();
+});
+
+it('refreshes cached keys after the DOM changes', async () => {
+  env.hello();
+  bridge.setMode('edit');
+  click(link);
+  document.body.insertAdjacentHTML('beforeend', '<p id="n" data-cf="newaaaa">x</p>');
+  await new Promise((r) => setTimeout(r, 0));
+  document.getElementById('n')!.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+  const last = env.parentPost.mock.calls.filter((c) => c[0].type === 'cf:hover').at(-1)![0];
+  expect(last.node.key).toBe('newaaaa#0');
+});
+
+it('sends rect null for the selected key when the element is removed', async () => {
+  env.hello();
+  bridge.setMode('edit');
+  click(link);
+  link.remove();
+  await new Promise((r) => setTimeout(r, 80));
+  expect(env.parentPost).toHaveBeenCalledWith(
+    { type: 'cf:rect', key: 'linkaaa#0', rect: null },
+    'vscode-webview://abc',
+  );
 });
