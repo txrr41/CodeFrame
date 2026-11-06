@@ -1,0 +1,198 @@
+/*
+ * Codeframe theme. Every color comes from the VS Code theme (light, dark, high contrast) through
+ * --vscode-* variables, plus one accent. Fallbacks only matter outside VS Code (tests, plain browser).
+ */
+:root {
+  --cf-accent: #6D4DFF;
+  --cf-on-accent: #ffffff;
+  --cf-accent-hover: #5a3df0;
+
+  --cf-bg: var(--vscode-editor-background, #1e1e1e);
+  --cf-panel: var(--vscode-sideBar-background, #252526);
+  --cf-fg: var(--vscode-foreground, #cccccc);
+  --cf-muted: var(--vscode-descriptionForeground, #a8a8a8);
+  --cf-border: var(--vscode-panel-border, #3c3c3c);
+  --cf-focus: var(--vscode-focusBorder, #6D4DFF);
+  --cf-hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+  --cf-selected-bg: var(--vscode-list-activeSelectionBackground, #04395e);
+  --cf-selected-fg: var(--vscode-list-activeSelectionForeground, #ffffff);
+  --cf-control-bg: var(--vscode-button-secondaryBackground, #3a3d41);
+  --cf-control-fg: var(--vscode-button-secondaryForeground, #ffffff);
+  --cf-control-hover: var(--vscode-button-secondaryHoverBackground, #45494e);
+  --cf-widget: var(--vscode-editorWidget-background, #252526);
+  --cf-widget-border: var(--vscode-editorWidget-border, var(--cf-border));
+  --cf-code-bg: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.1));
+  --cf-line-highlight: var(--vscode-editor-lineHighlightBackground, rgba(109, 77, 255, 0.16));
+  --cf-canvas: var(--vscode-editorGroup-emptyBackground, var(--cf-bg));
+  /* Pages without a background render like a browser tab would. */
+  --cf-frame-bg: #ffffff;
+  --cf-contrast-border: var(--vscode-contrastBorder, transparent);
+
+  --cf-ok: var(--vscode-testing-iconPassed, #73c991);
+  --cf-warn: var(--vscode-editorWarning-foreground, #cca700);
+  --cf-error: var(--vscode-errorForeground, #f48771);
+  --cf-off: var(--cf-muted);
+
+  --cf-font: var(--vscode-font-family, system-ui, -apple-system, 'Segoe UI', sans-serif);
+  --cf-font-size: var(--vscode-font-size, 13px);
+  --cf-mono: var(--vscode-editor-font-family, ui-monospace, 'Cascadia Code', Consolas, monospace);
+
+  --cf-control-h: 28px;
+  --cf-topbar-h: 40px;
+  --cf-statusbar-h: 28px;
+  --cf-side-w: 280px;
+  --cf-radius: 4px;
+  --cf-gap: 8px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--cf-bg);
+  color: var(--cf-fg);
+  font-family: var(--cf-font);
+  font-size: var(--cf-font-size);
+  line-height: 1.4;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cf-focus);
+  outline-offset: 1px;
+}
+
+.cf-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.cf-mono {
+  font-family: var(--cf-mono);
+}
+
+.cf-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Buttons: 28 px controls, one accent for the primary action. */
+.cf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--cf-control-h);
+  padding: 0 10px;
+  border: 1px solid var(--cf-contrast-border);
+  border-radius: var(--cf-radius);
+  background: var(--cf-control-bg);
+  color: var(--cf-control-fg);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cf-btn:hover {
+  background: var(--cf-control-hover);
+}
+
+.cf-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.cf-btn--primary {
+  background: var(--cf-accent);
+  color: var(--cf-on-accent);
+}
+
+.cf-btn--primary:hover {
+  background: var(--cf-accent-hover);
+}
+
+.cf-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cf-control-h);
+  height: var(--cf-control-h);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--cf-radius);
+  background: transparent;
+  cursor: pointer;
+}
+
+.cf-icon-btn:hover {
+  background: var(--cf-hover);
+}
+
+/* Side panels. */
+.cf-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--cf-panel);
+}
+
+.cf-panel__title {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cf-muted);
+}
+
+.cf-panel__empty {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--cf-muted);
+}
+
+body.vscode-high-contrast .cf-panel,
+body.vscode-high-contrast-light .cf-panel {
+  outline: 1px solid var(--cf-contrast-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

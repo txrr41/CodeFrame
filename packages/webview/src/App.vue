@@ -1,0 +1,247 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { Mode, NodeRef, RuntimeInfo, SourceEntry, StatusItem, TreeNode } from '@codeframe/core';
+import { useBridge } from './bridge';
+import { setLocale, t } from './i18n';
+import CanvasView from './components/CanvasView.vue';
+import CodePeek from './components/CodePeek.vue';
+import InspectorPanel from './components/InspectorPanel.vue';
+import LayersPanel from './components/LayersPanel.vue';
+import StatusBar from './components/StatusBar.vue';
+import SystemStopped from './components/SystemStopped.vue';
+import TopBar from './components/TopBar.vue';
+
+type Snippet = { id: string; file: string; line: number; startLine: number; text: string };
+
+const bridge = useBridge();
+
+const items = ref<StatusItem[]>([]);
+const runtime = ref<RuntimeInfo | null>(null);
+const entries = ref<Record<string, SourceEntry>>({});
+const tree = ref<TreeNode[]>([]);
+const mode = ref<Mode>('navigate');
+const selected = ref<NodeRef | null>(null);
+const pendingSnippet = ref<string | null>(null);
+const snippet = ref<Snippet | null>(null);
+
+const editing = computed(() => mode.value === 'edit');
+
+/** system/vite (or the Laravel app) in error means there is nothing to show in the canvas. */
+const blocking = computed(
+  () =>
+    items.value.find((i) => (i.id === 'system' || i.id === 'vite') && i.level === 'error') ??
+    items.value.find((i) => i.id === 'app' && i.level === 'error') ??
+    null,
+);
+
+/** Parent key of every node, for Esc. */
+const parents = computed(() => {
+  const map = new Map<string, string | null>();
+  const walk = (nodes: TreeNode[], parent: string | null) => {
+    for (const n of nodes) {
+      map.set(n.key, parent);
+      walk(n.children, n.key);
+    }
+  };
+  walk(tree.value, null);
+  return map;
+});
+
+function findNode(key: string, nodes: TreeNode[] = tree.value): TreeNode | null {
+  for (const n of nodes) {
+    if (n.key === key) return n;
+    const hit = findNode(key, n.children);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function toRef(n: TreeNode): NodeRef {
+  return n.ownId === undefined ? { key: n.key, useIds: n.useIds } : { key: n.key, ownId: n.ownId, useIds: n.useIds };
+}
+
+const selectedLabel = computed(() => {
+  const n = selected.value;
+  const id = n ? (n.useIds[0] ?? n.ownId) : undefined;
+  return (id && entries.value[id]?.tag) || '';
+});
+
+/** Selecting only selects. Code is requested only by "View code" (never here). */
+function selectKey(key: string | null) {
+  const node = key ? findNode(key) : null;
+  selected.value = node ? toRef(node) : null;
+}
+
+function onRuntimeSelect(node: NodeRef | null) {
+  selected.value = node;
+}
+
+function onTree(next: TreeNode[]) {
+  tree.value = next;
+  bridge.post({ type: 'treeChanged' });
+  // Keep the selection if its key still exists.
+  if (selected.value && !findNode(selected.value.key)) selected.value = null;
+}
+
+// A snippet reply that never comes must not leave the button busy after the selection changes.
+watch(
+  () => selected.value?.key,
+  () => (pendingSnippet.value = null),
+);
+
+function viewCode(id: string) {
+  pendingSnippet.value = id;
+  bridge.post({ type: 'requestSnippet', id });
+}
+
+function openInEditor() {
+  const s = snippet.value;
+  if (!s) return;
+  bridge.post({ type: 'openInEditor', file: s.file, line: s.line, column: entries.value[s.id]?.column ?? 1 });
+}
+
+function copyPath() {
+  const s = snippet.value;
+  if (s) bridge.post({ type: 'copyPath', file: s.file, line: s.line });
+}
+
+function onStatusAction(action: NonNullable<StatusItem['action']>) {
+  bridge.post({ type: action });
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.defaultPrevented || isTyping(e.target) || snippet.value) return;
+  if ((e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    mode.value = editing.value ? 'navigate' : 'edit';
+  } else if (e.key === 'Escape' && editing.value && selected.value) {
+    e.preventDefault();
+    selectKey(parents.value.get(selected.value.key) ?? null);
+  }
+}
+
+const off: (() => void)[] = [];
+onMounted(() => {
+  off.push(
+    bridge.on('setLocale', (m) => setLocale(m.locale)),
+    bridge.on('state', (m) => {
+      items.value = m.items;
+      runtime.value = m.runtime;
+    }),
+    bridge.on('map', (m) => {
+      entries.value = Object.fromEntries(m.entries.map((e) => [e.id, e]));
+    }),
+    bridge.on('snippet', (m) => {
+      if (m.id !== pendingSnippet.value) return;
+      pendingSnippet.value = null;
+      snippet.value = { id: m.id, file: m.file, line: m.line, startLine: m.startLine, text: m.text };
+    }),
+  );
+  window.addEventListener('keydown', onKeydown);
+  bridge.post({ type: 'ready' });
+});
+
+onBeforeUnmount(() => {
+  off.forEach((stop) => stop());
+  window.removeEventListener('keydown', onKeydown);
+});
+</script>
+
+<template>
+  <div class="cf-app" :class="{ 'cf-app--editing': editing }">
+    <TopBar v-model:mode="mode" class="cf-app__top" :page="runtime?.appUrl ?? null" />
+
+    <LayersPanel class="cf-app__left" :tree="tree" :entries="entries" :selected-key="editing ? (selected?.key ?? null) : null" @select="selectKey" />
+
+    <main class="cf-app__canvas" :aria-label="t('canvas.label')">
+      <SystemStopped v-if="blocking" :item="blocking" @run-dev="onStatusAction('runDev')" />
+      <CanvasView
+        v-else-if="runtime"
+        :app-url="runtime.appUrl"
+        :token="runtime.token"
+        :mode="mode"
+        :selected-key="selected?.key ?? null"
+        :label="selectedLabel"
+        @tree="onTree"
+        @select="onRuntimeSelect"
+      />
+      <p v-else class="cf-app__waiting">{{ t('canvas.waiting') }}</p>
+    </main>
+
+    <InspectorPanel
+      v-if="editing"
+      class="cf-app__right"
+      :node="selected"
+      :entries="entries"
+      :loading="pendingSnippet !== null"
+      @view-code="viewCode"
+    />
+
+    <StatusBar class="cf-app__status" :items="items" @action="onStatusAction" />
+
+    <CodePeek
+      v-if="snippet"
+      :file="snippet.file"
+      :line="snippet.line"
+      :start-line="snippet.startLine"
+      :text="snippet.text"
+      @open-in-editor="openInEditor"
+      @copy-path="copyPath"
+      @close="snippet = null"
+    />
+  </div>
+</template>
+
+<style scoped>
+.cf-app {
+  display: grid;
+  grid-template-columns: var(--cf-side-w) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'top top'
+    'left canvas'
+    'status status';
+  height: 100%;
+}
+
+.cf-app--editing {
+  grid-template-columns: var(--cf-side-w) minmax(0, 1fr) var(--cf-side-w);
+  grid-template-areas:
+    'top top top'
+    'left canvas right'
+    'status status status';
+}
+
+.cf-app__top {
+  grid-area: top;
+}
+
+.cf-app__left {
+  grid-area: left;
+}
+
+.cf-app__canvas {
+  grid-area: canvas;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cf-app__right {
+  grid-area: right;
+}
+
+.cf-app__status {
+  grid-area: status;
+}
+
+.cf-app__waiting {
+  margin: 0;
+  padding: 24px;
+  color: var(--cf-muted);
+  text-align: center;
+}
+</style>

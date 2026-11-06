@@ -36,12 +36,18 @@ export type WebviewToExt =
   | { type: 'openInEditor'; file: string; line: number; column: number }
   | { type: 'copyPath'; file: string; line: number }
   | { type: 'runDev' }
+  | { type: 'installPlugin' }
+  | { type: 'openSettings' }
   | { type: 'requestSnippet'; id: string }
   | { type: 'applySessionFix' }
-  | { type: 'setLocale'; locale: string };
+  | { type: 'setLocale'; locale: string }
+  /** The runtime sent a new `cf:tree`; the extension refreshes the map (debounced) and replies with `map`. */
+  | { type: 'treeChanged' };
 
 /** Extensão para a webview. */
 export type ExtToWebview =
   | { type: 'state'; items: StatusItem[]; runtime: RuntimeInfo | null }
   | { type: 'map'; entries: SourceEntry[] }
-  | { type: 'snippet'; id: string; file: string; line: number; text: string };
+  | { type: 'setLocale'; locale: string }
+  /** `text` holds the snippet lines joined by a line feed; its first line is `startLine`; `line` is the one to highlight. */
+  | { type: 'snippet'; id: string; file: string; line: number; startLine: number; text: string };
