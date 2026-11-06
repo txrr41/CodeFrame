@@ -3,12 +3,13 @@ import { checkSessionCookie } from '@codeframe/adapter-laravel-inertia';
 
 export type FetchLike = (
   url: string,
-  init?: { headers?: Record<string, string>; signal?: AbortSignal },
+  init?: { headers?: Record<string, string>; signal?: AbortSignal; redirect?: 'manual' | 'follow' },
 ) => Promise<{
   ok: boolean;
   status: number;
   headers: { get(name: string): string | null };
   json(): Promise<unknown>;
+  body?: { cancel(): Promise<void> } | null;
 }>;
 
 export type ProbeDeps = {
@@ -20,6 +21,7 @@ export type ProbeDeps = {
 export type ProbeResult = {
   runtime: RuntimeInfo | null;
   pidAlive: boolean;
+  pluginDeclared: boolean;
   vitePing: { ok: boolean; version?: string };
   app: { ok: boolean; status?: number; frameBlocked: boolean };
   session?: { ok: boolean };
@@ -35,9 +37,12 @@ export async function probe(root: string, deps: ProbeDeps): Promise<ProbeResult>
   const stopped: ProbeResult = {
     runtime: null,
     pidAlive: false,
+    pluginDeclared: false,
     vitePing: { ok: false },
     app: { ok: false, frameBlocked: false },
   };
+
+  stopped.pluginDeclared = await readPluginDeclared(root, deps);
 
   let runtime: RuntimeInfo | null = null;
   try {
@@ -75,11 +80,9 @@ async function pingVite(runtime: RuntimeInfo, deps: ProbeDeps): Promise<ProbeRes
 
 async function checkApp(runtime: RuntimeInfo, deps: ProbeDeps): Promise<ProbeResult['app']> {
   try {
-    const r = await deps.fetch(runtime.appUrl, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-    const xfo = r.headers.get('x-frame-options');
-    const csp = r.headers.get('content-security-policy') ?? '';
-    const frameBlocked = !!xfo || /frame-ancestors/i.test(csp);
-    return { ok: r.ok, status: r.status, frameBlocked };
+    const r = await deps.fetch(runtime.appUrl, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'manual' });
+    void r.body?.cancel().catch(() => undefined);
+    return { ok: true, status: r.status, frameBlocked: isFrameBlocked(r.headers.get('x-frame-options'), r.headers.get('content-security-policy')) };
   } catch {
     return { ok: false, frameBlocked: false };
   }
@@ -90,5 +93,25 @@ async function checkSession(root: string, deps: ProbeDeps): Promise<{ ok: boolea
     return { ok: checkSessionCookie(await deps.readFile(joinPath(root, '.env'))).ok };
   } catch {
     return undefined;
+  }
+}
+
+function isFrameBlocked(xfo: string | null, csp: string | null): boolean {
+  if (xfo && xfo.trim().toLowerCase() !== 'allowall') return true;
+  const directive = (csp ?? '')
+    .split(';')
+    .map((d) => d.trim())
+    .find((d) => /^frame-ancestors(\s|$)/i.test(d));
+  if (!directive) return false;
+  const sources = directive.split(/\s+/).slice(1);
+  return !sources.some((v) => v === '*' || v.toLowerCase() === 'vscode-webview:');
+}
+
+async function readPluginDeclared(root: string, deps: ProbeDeps): Promise<boolean> {
+  try {
+    const pkg = JSON.parse(await deps.readFile(joinPath(root, 'package.json'))) as Record<string, Record<string, unknown> | undefined> | null;
+    return !!pkg && ['dependencies', 'devDependencies'].some((k) => typeof pkg[k] === 'object' && pkg[k] !== null && '@codeframe/vite-plugin' in pkg[k]!);
+  } catch {
+    return false;
   }
 }

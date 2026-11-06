@@ -8,6 +8,7 @@ const base: RuntimeInfo = { viteUrl: 'http://localhost:5173', appUrl: 'http://lo
 const mk = (over: Partial<ProbeResult> = {}, rt: Partial<RuntimeInfo> = {}): ProbeResult => ({
   runtime: { ...base, ...rt },
   pidAlive: true,
+  pluginDeclared: true,
   vitePing: { ok: true, version: '0.1.0' },
   app: { ok: true, status: 200, frameBlocked: false },
   ...over,
@@ -42,6 +43,26 @@ describe('computeStatus', () => {
   it('git levels', () => {
     const lv = (kind: 'clean' | 'dirty' | 'conflict' | 'none') => item(computeStatus(mk(), { kind }, '0.1.0'), 'git').level;
     expect([lv('clean'), lv('dirty'), lv('conflict'), lv('none')]).toEqual(['ok', 'ok', 'error', 'off']);
+  });
+});
+
+describe('computeStatus fixes', () => {
+  it('plugin not declared is a red installPlugin regardless of state', () => {
+    for (const p of [mk({ pluginDeclared: false }), mk({ runtime: null, pidAlive: false, pluginDeclared: false, vitePing: { ok: false }, app: { ok: false, frameBlocked: false } })]) {
+      expect(item(computeStatus(p, clean, '0.1.0'), 'plugin')).toMatchObject({ level: 'error', detailKey: 'status.plugin.missing', action: 'installPlugin' });
+    }
+  });
+  it('declared plugin with system stopped stays off', () => {
+    const p = mk({ runtime: null, pidAlive: false, vitePing: { ok: false }, app: { ok: false, frameBlocked: false } });
+    expect(item(computeStatus(p, clean, '0.1.0'), 'plugin')).toMatchObject({ level: 'off', detailKey: 'status.plugin.unknown' });
+  });
+  it('pid alive but ping failing is stopped', () => {
+    expect(item(computeStatus(mk({ vitePing: { ok: false } }), clean, '0.1.0'), 'system')).toMatchObject({ level: 'error', action: 'runDev', detailKey: 'status.system.stopped' });
+  });
+  it('5xx is a warning, 4xx is fine', () => {
+    expect(item(computeStatus(mk({ app: { ok: true, status: 500, frameBlocked: false } }), clean, '0.1.0'), 'system')).toMatchObject({ level: 'warn', detailKey: 'status.system.serverError' });
+    expect(item(computeStatus(mk({ app: { ok: true, status: 503, frameBlocked: false } }, { framework: 'laravel-inertia' }), clean, '0.1.0'), 'app')).toMatchObject({ level: 'warn', detailKey: 'status.app.serverError' });
+    expect(item(computeStatus(mk({ app: { ok: true, status: 401, frameBlocked: false } }), clean, '0.1.0'), 'system').level).toBe('ok');
   });
 });
 

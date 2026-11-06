@@ -44,4 +44,33 @@ describe('probe', () => {
     const p = await probe('/proj', { readFile, isPidAlive: () => true, fetch: async () => res(200, {}, { version: '0.1.0' }) });
     expect(p.session).toEqual({ ok: true });
   });
+  it('any http status means reachable', async () => {
+    for (const st of [401, 404, 302, 500]) {
+      const p = await probe('/proj', { readFile: async () => JSON.stringify(info), isPidAlive: () => true, fetch: async () => res(st) });
+      expect(p.app).toMatchObject({ ok: true, status: st });
+    }
+  });
+  it('reads pluginDeclared from package.json', async () => {
+    const mkRead = (pkg: string | null) => async (f: string) => {
+      if (f.endsWith('package.json')) {
+        if (pkg === null) throw new Error('ENOENT');
+        return pkg;
+      }
+      throw new Error('ENOENT');
+    };
+    const d = (pkg: string | null) => probe('/proj', { readFile: mkRead(pkg), isPidAlive: () => true, fetch: rejecting });
+    expect((await d('{"devDependencies":{"@codeframe/vite-plugin":"^0.1.0"}}')).pluginDeclared).toBe(true);
+    expect((await d('{"dependencies":{"@codeframe/vite-plugin":"^0.1.0"}}')).pluginDeclared).toBe(true);
+    expect((await d('{"dependencies":{}}')).pluginDeclared).toBe(false);
+    expect((await d('not json')).pluginDeclared).toBe(false);
+    expect((await d(null)).pluginDeclared).toBe(false);
+  });
+  it('frameBlocked ignores permissive headers', async () => {
+    const blocked = async (h: Record<string, string>) =>
+      (await probe('/proj', { readFile: async () => JSON.stringify(info), isPidAlive: () => true, fetch: async (u) => (u.includes('__codeframe') ? res(200, {}, {}) : res(200, h)) })).app.frameBlocked;
+    expect(await blocked({ 'content-security-policy': 'frame-ancestors *' })).toBe(false);
+    expect(await blocked({ 'content-security-policy': 'frame-ancestors vscode-webview: https://x.y' })).toBe(false);
+    expect(await blocked({ 'x-frame-options': 'ALLOWALL' })).toBe(false);
+    expect(await blocked({ 'x-frame-options': 'SAMEORIGIN' })).toBe(true);
+  });
 });

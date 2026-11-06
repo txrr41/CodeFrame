@@ -16,6 +16,7 @@ export function computeStatus(p: ProbeResult, git: GitState, extVersion: string)
 
   if (p.runtime?.framework === 'laravel-inertia') {
     if (!p.app.ok) items.push(item('app', 'error', 'unreachable', 'runDev'));
+    else if ((p.app.status ?? 0) >= 500) items.push(item('app', 'warn', 'serverError'));
     else if (p.app.frameBlocked) items.push(item('app', 'error', 'frameBlocked'));
     else if (p.session && !p.session.ok) items.push(item('app', 'warn', 'session', 'applySessionFix'));
     else items.push(item('app', 'ok', 'ok'));
@@ -26,11 +27,14 @@ export function computeStatus(p: ProbeResult, git: GitState, extVersion: string)
     items.push(item('system', 'error', 'appUnreachable', 'runDev'));
   } else if (p.app.frameBlocked) {
     items.push(item('system', 'error', 'frameBlocked'));
+  } else if ((p.app.status ?? 0) >= 500) {
+    items.push(item('system', 'warn', 'serverError'));
   } else {
     items.push(item('system', 'ok', 'ok'));
   }
 
-  if (!p.runtime || !running) items.push(item('plugin', 'off', 'unknown'));
+  if (!p.pluginDeclared) items.push(item('plugin', 'error', 'missing', 'installPlugin'));
+  else if (!p.runtime || !running) items.push(item('plugin', 'off', 'unknown'));
   else if (major(p.runtime.pluginVersion) !== major(extVersion)) items.push(item('plugin', 'warn', 'mismatch', 'installPlugin'));
   else items.push(item('plugin', 'ok', 'ok'));
 
