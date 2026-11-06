@@ -3,6 +3,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, createServer, type ViteDevServer } from 'vite';
+import codeframe from '../src/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseRuntimeInfo, type RuntimeInfo, type SourceEntry } from '@codeframe/core';
 
@@ -69,5 +70,36 @@ describe('codeframe vite plugin', () => {
     const out = await build({ root: fixture, configFile, logLevel: 'silent', build: { write: false } });
     expect(JSON.stringify(out)).not.toContain('data-cf');
     expect(existsSync(runtimeFile)).toBe(false);
+  });
+});
+
+describe('transform details', () => {
+  const [instrument, runtime] = codeframe() as [any, any];
+  instrument.configResolved({ root: fixture });
+  const sfc = '<template><div>x</div></template>\n<script setup>\nconst a = 1;\n</script>\n';
+
+  it('skips node_modules .vue files in both transforms', () => {
+    const id = '/p/node_modules/lib/A.vue';
+    expect(instrument.transform(sfc, id)).toBeNull();
+    expect(runtime.transform(sfc, id)).toBeNull();
+  });
+
+  it('returns a source map from the instrumentation', () => {
+    const r = instrument.transform(sfc, join(fixture, 'src/A.vue'));
+    expect(r.code).toContain('data-cf');
+    expect(r.map).toBeTruthy();
+  });
+
+  it('keeps line numbers by appending the runtime import', () => {
+    const r = runtime.transform(sfc, join(fixture, 'src/A.vue'));
+    expect(r.code.startsWith(sfc)).toBe(true);
+    expect(r.code).toContain('virtual:codeframe/runtime');
+  });
+
+  it('drops stale map entries when a file stops being instrumentable', () => {
+    const file = join(fixture, 'src/B.vue');
+    expect(instrument.transform(sfc, file)).toBeTruthy();
+    instrument.transform('<template><div></template>', file);
+    expect(instrument.transform('<template><div></template>', file)).toBeNull();
   });
 });

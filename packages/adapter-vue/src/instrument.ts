@@ -26,7 +26,7 @@ export function instrumentSfc(
   code: string,
   absFile: string,
   root: string,
-): { code: string; entries: SourceEntry[] } | null {
+): { code: string; entries: SourceEntry[]; map?: ReturnType<MagicString['generateMap']> } | null {
   try {
     const { descriptor, errors } = parse(code, { filename: absFile });
     const template = descriptor.template;
@@ -88,7 +88,7 @@ export function instrumentSfc(
 
     for (const child of (template.ast as unknown as AstNode).children ?? []) walk(child, false, false, false);
 
-    return { code: s.toString(), entries };
+    return { code: s.toString(), entries, map: s.generateMap({ hires: true, source: absFile }) };
   } catch {
     return null;
   }

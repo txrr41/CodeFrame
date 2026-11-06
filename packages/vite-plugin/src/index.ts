@@ -14,6 +14,7 @@ const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.
 const stripQuery = (id: string) => id.split('?')[0]!;
 const isVueFile = (id: string) => stripQuery(id).endsWith('.vue');
 const hasQuery = (id: string) => id.includes('?');
+const skip = (id: string) => !isVueFile(id) || hasQuery(id) || id.replaceAll('\\', '/').includes('/node_modules/');
 
 export default function codeframe(): Plugin[] {
   const token = randomBytes(16).toString('hex');
@@ -28,12 +29,15 @@ export default function codeframe(): Plugin[] {
       config = resolved;
     },
     transform(code, id) {
-      if (!isVueFile(id) || hasQuery(id)) return null;
+      if (skip(id)) return null;
       const result = instrumentSfc(code, stripQuery(id), config.root);
-      if (!result) return null;
+      if (!result) {
+        entriesByFile.delete(stripQuery(id));
+        return null;
+      }
       // Replace (not append) so stale entries from earlier edits of this file disappear.
       entriesByFile.set(stripQuery(id), result.entries);
-      return { code: result.code, map: null };
+      return { code: result.code, map: result.map ?? null };
     },
     configureServer(server) {
       const getEntries = () => [...entriesByFile.values()].flat();
@@ -43,14 +47,16 @@ export default function codeframe(): Plugin[] {
       const cleanup = () => removeRuntimeFile(root, token);
       const onSignal = (signal: NodeJS.Signals) => () => {
         cleanup();
-        // Our once-listener is gone, so re-raising keeps the signal's default exit behavior.
-        process.kill(process.pid, signal);
+        // Re-raise only if nobody else handles the signal; otherwise their handlers decide the exit.
+        if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
       };
       const onSigint = onSignal('SIGINT');
       const onSigterm = onSignal('SIGTERM');
-      process.once('exit', cleanup);
-      process.once('SIGINT', onSigint);
-      process.once('SIGTERM', onSigterm);
+      if (server.httpServer) {
+        process.once('exit', cleanup);
+        process.once('SIGINT', onSigint);
+        process.once('SIGTERM', onSigterm);
+      }
 
       server.httpServer?.once('listening', () => {
         const viteUrl = server.resolvedUrls?.local[0];
@@ -93,8 +99,9 @@ export default function codeframe(): Plugin[] {
       return `import { startRuntime } from '@codeframe/runtime';\nstartRuntime({ token: ${JSON.stringify(token)}, version: ${JSON.stringify(VERSION)} });\n`;
     },
     transform(code, id) {
-      if (!isVueFile(id) || hasQuery(id)) return null;
-      return { code: `import '${VIRTUAL_ID}';\n${code}`, map: null };
+      if (skip(id)) return null;
+      // Appended (imports are hoisted) so line numbers of the user's code stay the same.
+      return { code: `${code}\nimport '${VIRTUAL_ID}';\n`, map: null };
     },
   };
 
