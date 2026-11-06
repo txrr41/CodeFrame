@@ -50,4 +50,6 @@ export type ExtToWebview =
   | { type: 'map'; entries: SourceEntry[] }
   | { type: 'setLocale'; locale: string }
   /** `text` holds the snippet lines joined by a line feed; its first line is `startLine`; `line` is the one to highlight. */
-  | { type: 'snippet'; id: string; file: string; line: number; startLine: number; text: string };
+  | { type: 'snippet'; id: string; file: string; line: number; startLine: number; text: string }
+  /** The snippet for `id` could not be produced (unknown element, file outside the project or unreadable). */
+  | { type: 'snippetError'; id: string };

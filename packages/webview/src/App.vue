@@ -23,6 +23,8 @@ const mode = ref<Mode>('navigate');
 const selected = ref<NodeRef | null>(null);
 const pendingSnippet = ref<string | null>(null);
 const snippet = ref<Snippet | null>(null);
+/** Id whose snippet the extension could not produce; shown inline in the inspector. */
+const snippetError = ref<string | null>(null);
 const inspector = ref<InstanceType<typeof InspectorPanel> | null>(null);
 
 const editing = computed(() => mode.value === 'edit');
@@ -99,11 +101,15 @@ function onTree(next: TreeNode[]) {
 // A snippet reply that never comes must not leave the button busy after the selection changes.
 watch(
   () => selected.value?.key,
-  () => (pendingSnippet.value = null),
+  () => {
+    pendingSnippet.value = null;
+    snippetError.value = null;
+  },
 );
 
 function viewCode(id: string) {
   pendingSnippet.value = id;
+  snippetError.value = null;
   bridge.post({ type: 'requestSnippet', id });
 }
 
@@ -153,6 +159,11 @@ onMounted(() => {
       pendingSnippet.value = null;
       snippet.value = { id: m.id, file: m.file, line: m.line, startLine: m.startLine, text: m.text };
     }),
+    bridge.on('snippetError', (m) => {
+      if (m.id !== pendingSnippet.value) return;
+      pendingSnippet.value = null;
+      snippetError.value = m.id;
+    }),
   );
   window.addEventListener('keydown', onKeydown);
   bridge.post({ type: 'ready' });
@@ -195,6 +206,7 @@ onBeforeUnmount(() => {
       :node="selected"
       :entries="entries"
       :loading="pendingSnippet !== null"
+      :error="snippetError !== null"
       @view-code="viewCode"
     />
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SourceEntry, TreeNode } from '@codeframe/core';
 import App from '../src/App.vue';
 import LayersPanel from '../src/components/LayersPanel.vue';
+import { t } from '../src/i18n';
 import { posted } from './vscode-stub';
 
 const tree: TreeNode[] = [
@@ -103,6 +104,37 @@ describe('App selection', () => {
     // Only the explicit button asks for the snippet.
     await w.get('[data-test=view-code]').trigger('click');
     expect(posted).toContainEqual({ type: 'requestSnippet', id: 'aaaaaaa' });
+  });
+
+  it('a snippetError reply frees View code and shows an inline message until the selection changes', async () => {
+    const { w } = await mountApp();
+    await selectNode(w, 'aaaaaaa#0');
+    await w.get('[data-test=view-code]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-test=view-code]').attributes('disabled')).toBeDefined();
+    // A reply for another id is ignored.
+    ext({ type: 'snippetError', id: 'bbbbbbb' });
+    await flushPromises();
+    expect(w.get('[data-test=view-code]').attributes('disabled')).toBeDefined();
+    ext({ type: 'snippetError', id: 'aaaaaaa' });
+    await flushPromises();
+    expect(w.get('[data-test=view-code]').attributes('disabled')).toBeUndefined();
+    expect(w.get('[data-test=code-error]').text()).toBe(t('code.error'));
+    expect(w.get('[data-test=code-error]').attributes('role')).toBe('status');
+    expect(w.find('[role=dialog]').exists()).toBe(false);
+    await selectNode(w, 'root000#0');
+    expect(w.find('[data-test=code-error]').exists()).toBe(false);
+  });
+
+  it('asking again clears the previous error', async () => {
+    const { w } = await mountApp();
+    await selectNode(w, 'aaaaaaa#0');
+    await w.get('[data-test=view-code]').trigger('click');
+    ext({ type: 'snippetError', id: 'aaaaaaa' });
+    await flushPromises();
+    await w.get('[data-test=view-code]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-test=code-error]').exists()).toBe(false);
   });
 
   it('a runtime selection does not open code either', async () => {

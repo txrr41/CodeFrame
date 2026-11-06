@@ -1,7 +1,7 @@
-// Bundles the extension (CommonJS, `vscode` external) and copies the built webview into media/.
+// Bundles the extension to dist/extension.cjs (CommonJS, `vscode` external) and copies the built webview into media/.
 // `node esbuild.mjs --e2e` bundles the end-to-end tests into out-e2e/ instead.
 import { build } from 'esbuild';
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,9 +19,9 @@ if (process.argv.includes('--e2e')) {
     external: ['vscode', 'mocha'],
   });
 } else {
-  await build({ ...common, entryPoints: [at('src/extension.ts')], outfile: at('dist/extension.js'), external: ['vscode'] });
-  // The package is "type": "module"; VS Code loads the bundle with require(), so dist/ is CommonJS.
-  writeFileSync(at('dist/package.json'), '{ "type": "commonjs" }\n');
+  // The package is "type": "module" and VS Code require()s the bundle, so it gets the .cjs extension.
+  rmSync(at('dist'), { recursive: true, force: true });
+  await build({ ...common, entryPoints: [at('src/extension.ts')], outfile: at('dist/extension.cjs'), external: ['vscode'] });
 
   const webview = at('../webview/dist');
   if (!existsSync(resolve(webview, 'index.html'))) {

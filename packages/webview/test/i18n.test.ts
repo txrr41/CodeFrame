@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { setLocale, t } from '../src/i18n';
+import { messages, setLocale, t } from '../src/i18n';
 
 // Every labelKey/detailKey emitted by computeStatus (Task 6 report, fix round 1).
 const STATUS_KEYS = [
@@ -64,5 +64,13 @@ describe('i18n', () => {
   it('en and pt-BR have the same keys', async () => {
     const { messages } = await import('../src/i18n');
     expect(Object.keys(messages['pt-BR']).sort()).toEqual(Object.keys(messages.en).sort());
+  });
+});
+
+describe('code.error', () => {
+  it('exists in en and pt-BR', () => {
+    expect(messages.en['code.error']).toBeTruthy();
+    expect(messages['pt-BR']['code.error']).toBeTruthy();
+    expect(messages['pt-BR']['code.error']).not.toBe(messages.en['code.error']);
   });
 });

@@ -14,7 +14,7 @@
     "Visualization",
     "Other"
   ],
-  "main": "./dist/extension.js",
+  "main": "./dist/extension.cjs",
   "extensionKind": [
     "workspace"
   ],
@@ -36,11 +36,9 @@
     "build:e2e": "node esbuild.mjs --e2e",
     "test:e2e": "npm run build && npm run build:e2e && node test-e2e/run.mjs"
   },
-  "dependencies": {
-    "@codeframe/adapter-laravel-inertia": "^0.1.0",
-    "@codeframe/core": "^0.1.0"
-  },
   "devDependencies": {
+    "@codeframe/adapter-laravel-inertia": "^0.1.0",
+    "@codeframe/core": "^0.1.0",
     "@types/mocha": "^10.0.10",
     "@types/vscode": "~1.95.0",
     "@vscode/test-electron": "^3.1.0",

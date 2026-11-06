@@ -37,7 +37,14 @@ export function runDev(root: string, read: ReadFile): void {
     );
     return;
   }
-  const terminal = vscode.window.terminals.find((t) => t.name === DEV_TERMINAL) ?? vscode.window.createTerminal({ name: DEV_TERMINAL, cwd: root });
+  const existing = vscode.window.terminals.find((t) => t.name === DEV_TERMINAL);
+  if (existing && existing.exitStatus === undefined) {
+    // It may already be running the dev server: never type into it again, just bring it up.
+    existing.show(true);
+    return;
+  }
+  existing?.dispose();
+  const terminal = vscode.window.createTerminal({ name: DEV_TERMINAL, cwd: root });
   terminal.show(true);
   terminal.sendText(pick.cmd);
 }
@@ -48,9 +55,13 @@ export async function openInEditor(root: string, entry: { file: string; line: nu
     void vscode.window.showWarningMessage(vscode.l10n.t('Codeframe only opens files inside the project.'));
     return;
   }
-  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
   const pos = new vscode.Position(Math.max(0, entry.line - 1), Math.max(0, (entry.column || 1) - 1));
-  await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, selection: new vscode.Selection(pos, pos) });
+  try {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, selection: new vscode.Selection(pos, pos) });
+  } catch {
+    void vscode.window.showWarningMessage(vscode.l10n.t('Codeframe could not open {0}.', entry.file));
+  }
 }
 
 export async function copyPath(entry: { file: string; line: number }): Promise<void> {
@@ -97,15 +108,25 @@ async function readText(uri: vscode.Uri): Promise<string | null> {
   }
 }
 
+/** True when `file` (relative to `root`) is tracked by git. */
+export type IsTracked = (root: string, file: string) => Promise<boolean>;
+
 /**
  * Shows the diff between the real `.env` and the proposal, then asks with a modal.
- * Writes only `.env` (never `.env.production`), only on confirm, and only if `.env` did not change meanwhile.
+ * Writes only `.env` (never `.env.production`), never when git tracks it, only on confirm,
+ * and only if `.env` did not change meanwhile.
  */
-export async function applySessionFix(root: string, proposals: ProposalProvider): Promise<boolean> {
+export async function applySessionFix(root: string, proposals: ProposalProvider, isTracked: IsTracked): Promise<boolean> {
   const envUri = vscode.Uri.file(join(root, '.env'));
   const current = await readText(envUri);
   if (current === null) {
     void vscode.window.showInformationMessage(vscode.l10n.t('No .env file found in the project.'));
+    return false;
+  }
+  if (await isTracked(root, '.env')) {
+    void vscode.window.showWarningMessage(
+      vscode.l10n.t('.env is tracked by git, so Codeframe will not change it. Set SESSION_SAME_SITE=none and SESSION_SECURE_COOKIE=true yourself in a local, untracked file.'),
+    );
     return false;
   }
   const proposal = proposeSessionFix(current);

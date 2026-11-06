@@ -64,12 +64,12 @@ export class EventEmitter<T> {
 
 const format = (msg: string, args: unknown[]) => msg.replace(/\{(\d+)\}/g, (_, i: string) => String(args[Number(i)]));
 
-export type FakeTerminal = { name: string; show: ReturnType<typeof vi.fn>; sendText: ReturnType<typeof vi.fn> };
+export type FakeTerminal = { name: string; show: ReturnType<typeof vi.fn>; sendText: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
 
 export const window = {
   terminals: [] as FakeTerminal[],
   createTerminal: vi.fn((opts: { name: string }) => {
-    const t: FakeTerminal = { name: opts.name, show: vi.fn(), sendText: vi.fn() };
+    const t: FakeTerminal = { name: opts.name, show: vi.fn(), sendText: vi.fn(), dispose: vi.fn(() => window.terminals.splice(window.terminals.indexOf(t), 1)) };
     window.terminals.push(t);
     return t;
   }),

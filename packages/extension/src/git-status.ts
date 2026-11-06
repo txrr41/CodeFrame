@@ -17,3 +17,16 @@ export async function readGitState(root: string, exec: GitExec): Promise<GitStat
   if (lines.some((l) => CONFLICT_CODES.has(l.slice(0, 2)))) return { kind: 'conflict' };
   return { kind: 'dirty' };
 }
+
+/** Runs `git <args>` in `root` and returns its stdout; rejects when git exits with an error. */
+export type GitRun = (root: string, args: string[]) => Promise<string>;
+
+/** True when `file` (relative to `root`) is tracked by git. A failing git (untracked, or not a repo) means false. */
+export async function isGitTracked(root: string, file: string, run: GitRun): Promise<boolean> {
+  try {
+    await run(root, ['ls-files', '--error-unmatch', '--', file]);
+    return true;
+  } catch {
+    return false;
+  }
+}

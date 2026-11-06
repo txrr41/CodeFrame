@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import type { RuntimeInfo, SourceEntry, StatusLevel } from '@codeframe/core';
 import { PROPOSAL_SCHEME, ProposalProvider, type ReadFile } from './actions.js';
-import { readGitState } from './git-status.js';
+import { isGitTracked, readGitState } from './git-status.js';
 import { shallowestDir, worstLevel } from './helpers.js';
 import { CodeframePanel } from './panel.js';
 import { probe, type FetchLike } from './runtime-service.js';
@@ -29,11 +29,13 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-function gitStatus(root: string): Promise<string> {
+function git(root: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', ['status', '--porcelain'], { cwd: root, timeout: 5000, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    execFile('git', args, { cwd: root, timeout: 5000, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
   });
 }
+const gitStatus = (root: string) => git(root, ['status', '--porcelain']);
+const isTracked = (root: string, file: string) => isGitTracked(root, file, git);
 
 async function fetchMap(runtime: RuntimeInfo): Promise<SourceEntry[]> {
   const r = await fetch(`${runtime.viteUrl}/__codeframe/map`, { headers: { 'x-codeframe-token': runtime.token }, signal: AbortSignal.timeout(3000) });
@@ -109,7 +111,7 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage(vscode.l10n.t('Open a folder with a Vite project to use Codeframe.'));
         return;
       }
-      CodeframePanel.show({ extensionUri: context.extensionUri, root: s.root, state: s.state, proposals, readSync, fetchMap });
+      CodeframePanel.show({ extensionUri: context.extensionUri, root: s.root, state: s.state, proposals, readSync, isTracked, fetchMap });
     }),
   );
 }

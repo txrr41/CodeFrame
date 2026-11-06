@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { ExtToWebview, RuntimeInfo, SourceEntry } from '@codeframe/core';
 import * as actions from './actions.js';
-import { buildCsp, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml, resolveInside } from './helpers.js';
-import { readSnippet, SourceIndex } from './source-index.js';
+import { buildCsp, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml } from './helpers.js';
+import { snippetReply } from './snippet.js';
+import { SourceIndex } from './source-index.js';
 import type { ExtState, StateService } from './state.js';
 
 export type PanelDeps = {
@@ -12,6 +13,7 @@ export type PanelDeps = {
   state: StateService;
   proposals: actions.ProposalProvider;
   readSync: actions.ReadFile;
+  isTracked: actions.IsTracked;
   fetchMap: (runtime: RuntimeInfo) => Promise<SourceEntry[]>;
 };
 
@@ -171,7 +173,7 @@ export class CodeframePanel {
       case 'installPlugin':
         return actions.installPlugin();
       case 'applySessionFix':
-        if (await actions.applySessionFix(root, this.deps.proposals)) void this.deps.state.refresh();
+        if (await actions.applySessionFix(root, this.deps.proposals, this.deps.isTracked)) void this.deps.state.refresh();
         return;
       case 'openSettings':
         return actions.openSettings();
@@ -180,24 +182,16 @@ export class CodeframePanel {
     }
   }
 
+  /** Always replies (`snippet` or `snippetError`), so "View code" never stays busy. */
   private async sendSnippet(id: string): Promise<void> {
-    let entry = this.index.get(id);
-    if (!entry) {
-      await this.index.refresh().catch(() => undefined);
-      entry = this.index.get(id);
-    }
-    const path = entry ? resolveInside(this.deps.root, entry.file) : null;
-    if (!entry || !path) {
-      void vscode.window.showWarningMessage(vscode.l10n.t('Codeframe could not find the source of this element. Save the file and try again.'));
-      return;
-    }
-    try {
-      const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.file(path)));
-      const s = readSnippet(text, entry.line);
-      this.post({ type: 'snippet', id, file: entry.file, line: s.highlight, startLine: s.startLine, text: s.lines.join('\n') });
-    } catch {
-      void vscode.window.showWarningMessage(vscode.l10n.t('Codeframe could not read {0}.', entry.file));
-    }
+    this.post(
+      await snippetReply(id, {
+        root: this.deps.root,
+        find: (key) => this.index.get(key),
+        refresh: () => this.index.refresh(),
+        readText: async (path) => new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.file(path))),
+      }),
+    );
   }
 
   // ---- lifecycle ----

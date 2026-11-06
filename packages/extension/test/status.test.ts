@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RuntimeInfo, StatusItem } from '@codeframe/core';
 import { computeStatus } from '../src/status.js';
-import { readGitState } from '../src/git-status.js';
+import { isGitTracked, readGitState } from '../src/git-status.js';
 import type { ProbeResult } from '../src/runtime-service.js';
 
 const base: RuntimeInfo = { viteUrl: 'http://localhost:5173', appUrl: 'http://localhost:8000', pid: 1, pluginVersion: '0.1.0', framework: 'vue-vite', token: 't' };
@@ -85,5 +85,17 @@ describe('readGitState', () => {
         })
       ).kind,
     ).toBe('none');
+  });
+});
+
+describe('isGitTracked', () => {
+  it('is true when git ls-files --error-unmatch succeeds for the file', async () => {
+    const exec = vi.fn(async () => '.env\n');
+    expect(await isGitTracked('/work/app', '.env', exec)).toBe(true);
+    expect(exec).toHaveBeenCalledWith('/work/app', ['ls-files', '--error-unmatch', '--', '.env']);
+  });
+  it('is false when git fails (untracked file, or not a repository)', async () => {
+    expect(await isGitTracked('/work/app', '.env', async () => Promise.reject(new Error('error: pathspec'))))
+      .toBe(false);
   });
 });

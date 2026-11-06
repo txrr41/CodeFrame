@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import type { NodeRef, SourceEntry } from '@codeframe/core';
 import { t } from '../i18n';
 
-const props = defineProps<{ node: NodeRef | null; entries: Record<string, SourceEntry>; loading: boolean }>();
+const props = withDefaults(defineProps<{ node: NodeRef | null; entries: Record<string, SourceEntry>; loading: boolean; error?: boolean }>(), { error: false });
 const emit = defineEmits<{ viewCode: [id: string] }>();
 
 const viewButton = ref<HTMLButtonElement | null>(null);
@@ -65,6 +65,10 @@ const flags = computed(() => {
           <svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5" /></svg>
           {{ loading ? t('code.loading') : t('code.view') }}
         </button>
+        <p v-if="error" class="cf-inspector__error" role="status" data-test="code-error">
+          <svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01" /></svg>
+          <span>{{ t('code.error') }}</span>
+        </p>
 
         <div v-if="uses.length" class="cf-inspector__uses">
           <h3 class="cf-inspector__subtitle">{{ t('inspector.usedAt') }}</h3>
@@ -83,6 +87,14 @@ const flags = computed(() => {
 </template>
 
 <style scoped>
+.cf-inspector__error {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 0;
+  color: var(--vscode-errorForeground, var(--cf-fg));
+}
+
 .cf-inspector {
   border-left: 1px solid var(--cf-border);
   overflow: auto;

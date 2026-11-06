@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { files as fsFiles, resetStub, Uri, window } from './vscode-stub.js';
+import { files as fsFiles, resetStub, Uri, window, type FakeTerminal } from './vscode-stub.js';
 import { applySessionFix, copyPath, installPlugin, openInEditor, pickDevCommand, ProposalProvider, runDev } from '../src/actions.js';
 
 const root = '/work/app';
@@ -26,13 +26,24 @@ describe('pickDevCommand', () => {
 });
 
 describe('runDev', () => {
-  it('creates the "Codeframe: dev" terminal once and only sends the command', () => {
+  it('creates the "Codeframe: dev" terminal and sends the command once; later calls only show it', () => {
     const read = files({ 'package.json': '{"scripts":{"dev":"vite"}}' });
     runDev(root, read);
     runDev(root, read);
     expect(window.createTerminal).toHaveBeenCalledTimes(1);
     expect(window.createTerminal).toHaveBeenCalledWith(expect.objectContaining({ name: 'Codeframe: dev', cwd: root }));
-    expect(window.terminals[0].sendText.mock.calls).toEqual([['npm run dev'], ['npm run dev']]);
+    expect(window.terminals[0].sendText.mock.calls).toEqual([['npm run dev']]);
+    expect(window.terminals[0].show).toHaveBeenCalledTimes(2);
+  });
+  it('replaces a "Codeframe: dev" terminal whose process already exited', () => {
+    const read = files({ 'package.json': '{"scripts":{"dev":"vite"}}' });
+    runDev(root, read);
+    const old = window.terminals[0] as FakeTerminal & { exitStatus?: { code: number } };
+    old.exitStatus = { code: 1 };
+    runDev(root, read);
+    expect(window.createTerminal).toHaveBeenCalledTimes(2);
+    expect(old.dispose).toHaveBeenCalled();
+    expect((window.createTerminal.mock.results[1].value as FakeTerminal).sendText.mock.calls).toEqual([['npm run dev']]);
   });
   it('explains when there is no dev script and opens no terminal', () => {
     runDev(root, files({}));
@@ -48,6 +59,12 @@ describe('openInEditor / copyPath', () => {
     expect(doc.uri.path).toBe('/work/app/src/App.vue');
     expect(opts.viewColumn).toBe(vscode.ViewColumn.Beside);
     expect(opts.selection.start).toMatchObject({ line: 11, character: 4 });
+  });
+  it('warns (no rejection) when the file cannot be opened', async () => {
+    vscode.workspace.openTextDocument.mockRejectedValueOnce(new Error('ENOENT'));
+    await expect(openInEditor(root, { file: 'src/Gone.vue', line: 1, column: 1 })).resolves.toBeUndefined();
+    expect(window.showWarningMessage).toHaveBeenCalledWith('Codeframe could not open src/Gone.vue.');
+    expect(window.showTextDocument).not.toHaveBeenCalled();
   });
   it('refuses paths outside the project', async () => {
     await openInEditor(root, { file: '../../etc/passwd', line: 1, column: 1 });
@@ -74,12 +91,23 @@ describe('installPlugin', () => {
 describe('applySessionFix', () => {
   const env = 'APP_NAME=x\nSESSION_SAME_SITE=lax\n';
   const fixed = 'APP_NAME=x\nSESSION_SAME_SITE=none\nSESSION_SECURE_COOKIE=true\n';
+  const untracked = async () => false;
+
+  it('refuses a .env tracked by git, before any diff or question', async () => {
+    fsFiles.set('/work/app/.env', env);
+    const isTracked = vi.fn(async () => true);
+    expect(await applySessionFix(root, new ProposalProvider(), isTracked)).toBe(false);
+    expect(isTracked).toHaveBeenCalledWith(root, '.env');
+    expect(window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining('tracked by git'));
+    expect(executeCalls().some((c) => c[0] === 'vscode.diff')).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
 
   it('shows the diff, asks with a modal and writes only .env on confirm', async () => {
     fsFiles.set('/work/app/.env', env);
     const proposals = new ProposalProvider();
     window.showWarningMessage.mockResolvedValueOnce('Apply');
-    expect(await applySessionFix(root, proposals)).toBe(true);
+    expect(await applySessionFix(root, proposals, untracked)).toBe(true);
     const diff = executeCalls().find((c) => c[0] === 'vscode.diff')!;
     expect((diff[1] as Uri).path).toBe('/work/app/.env');
     expect(proposals.provideTextDocumentContent(diff[2] as never)).toBe(fixed);
@@ -91,7 +119,7 @@ describe('applySessionFix', () => {
   });
   it('writes nothing when cancelled', async () => {
     fsFiles.set('/work/app/.env', env);
-    expect(await applySessionFix(root, new ProposalProvider())).toBe(false);
+    expect(await applySessionFix(root, new ProposalProvider(), untracked)).toBe(false);
     expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
     expect(fsFiles.get('/work/app/.env')).toBe(env);
   });
@@ -101,11 +129,11 @@ describe('applySessionFix', () => {
       fsFiles.set('/work/app/.env', 'APP_NAME=changed\n');
       return 'Apply';
     });
-    expect(await applySessionFix(root, new ProposalProvider())).toBe(false);
+    expect(await applySessionFix(root, new ProposalProvider(), untracked)).toBe(false);
     expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
   });
   it('explains when there is no .env', async () => {
-    expect(await applySessionFix(root, new ProposalProvider())).toBe(false);
+    expect(await applySessionFix(root, new ProposalProvider(), untracked)).toBe(false);
     expect(window.showWarningMessage).not.toHaveBeenCalled();
     expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
   });

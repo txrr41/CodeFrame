@@ -38,6 +38,7 @@ const en = {
 
   'code.view': 'View code',
   'code.loading': 'Loading code',
+  'code.error': 'Could not load the code for this element. Save the file and try again.',
   'code.title': 'Code preview',
   'code.open': 'Open in editor',
   'code.copy': 'Copy path',
@@ -126,6 +127,7 @@ const ptBR: Record<MessageKey, string> = {
 
   'code.view': 'Ver código',
   'code.loading': 'Carregando código',
+  'code.error': 'Não deu para carregar o código deste elemento. Salve o arquivo e tente de novo.',
   'code.title': 'Prévia do código',
   'code.open': 'Abrir no editor',
   'code.copy': 'Copiar caminho',
