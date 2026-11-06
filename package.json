@@ -12,7 +12,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -b && tsc -p packages/extension/test-e2e && npm run typecheck -w @codeframe/webview",
-    "build": "tsc -b && npm run build -w codeframe"
+    "build": "tsc -b && npm run build -w codeframe",
+    "smoke": "node scripts/smoke-fixture.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
