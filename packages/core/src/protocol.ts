@@ -20,7 +20,7 @@ export type RuntimeToHost =
   | { type: 'cf:hover'; node: NodeRef | null }
   | { type: 'cf:select'; node: NodeRef | null }
   | { type: 'cf:rect'; key: string; rect: Rect | null }
-  | { type: 'cf:tree'; tree: TreeNode | null };
+  | { type: 'cf:tree'; tree: TreeNode[] };
 
 /** Host para o runtime. */
 export type HostToRuntime =

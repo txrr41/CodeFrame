@@ -1,0 +1,89 @@
+import type { HostToRuntime, Mode, RuntimeToHost } from '@codeframe/core';
+
+export type BridgeHandlers = {
+  onReady?: () => void;
+  onSelectByKey?: (key: string | null) => void;
+  onClearHover?: () => void;
+  onModeChange?: (mode: Mode) => void;
+};
+
+export type Bridge = {
+  getMode(): Mode;
+  setMode(m: Mode): void;
+  /** True after a valid hello; the picker stays inert until then. */
+  isReady(): boolean;
+  /** Posts to the origin of the hello event. Does nothing before a valid hello. */
+  send(msg: RuntimeToHost): void;
+  dispose(): void;
+};
+
+function parseHostMessage(data: unknown): HostToRuntime | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const m = data as Record<string, unknown>;
+  switch (m.type) {
+    case 'cf:hello':
+      return typeof m.token === 'string' ? { type: 'cf:hello', token: m.token } : null;
+    case 'cf:setMode':
+      return m.mode === 'navigate' || m.mode === 'edit' ? { type: 'cf:setMode', mode: m.mode } : null;
+    case 'cf:selectByKey':
+      return m.key === null || typeof m.key === 'string' ? { type: 'cf:selectByKey', key: m.key } : null;
+    case 'cf:clearHover':
+      return { type: 'cf:clearHover' };
+    default:
+      return null;
+  }
+}
+
+export function createBridge(win: Window, token: string, handlers: BridgeHandlers = {}): Bridge {
+  let mode: Mode = 'navigate';
+  let hostOrigin: string | null = null;
+
+  const setMode = (m: Mode) => {
+    if (m === mode) return;
+    mode = m;
+    handlers.onModeChange?.(m);
+  };
+
+  const send = (msg: RuntimeToHost) => {
+    if (hostOrigin === null) return;
+    win.parent.postMessage(msg, hostOrigin);
+  };
+
+  const onMessage = (event: MessageEvent) => {
+    if (event.source !== win.parent) return;
+    const msg = parseHostMessage(event.data);
+    if (!msg) return;
+
+    if (msg.type === 'cf:hello') {
+      if (msg.token !== token) return;
+      hostOrigin = event.origin;
+      send({ type: 'cf:ready', token });
+      handlers.onReady?.();
+      return;
+    }
+
+    // Everything else needs a prior valid hello, from the same origin.
+    if (hostOrigin === null || event.origin !== hostOrigin) return;
+    switch (msg.type) {
+      case 'cf:setMode':
+        setMode(msg.mode);
+        break;
+      case 'cf:selectByKey':
+        handlers.onSelectByKey?.(msg.key);
+        break;
+      case 'cf:clearHover':
+        handlers.onClearHover?.();
+        break;
+    }
+  };
+
+  win.addEventListener('message', onMessage);
+
+  return {
+    getMode: () => mode,
+    setMode,
+    isReady: () => hostOrigin !== null,
+    send,
+    dispose: () => win.removeEventListener('message', onMessage),
+  };
+}
