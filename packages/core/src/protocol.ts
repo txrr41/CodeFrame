@@ -1,5 +1,6 @@
 import type { SourceEntry } from './ids.js';
 import type { RuntimeInfo } from './runtime-info.js';
+import type { StatusItem } from './status.js';
 
 export type Mode = 'navigate' | 'edit';
 
@@ -41,6 +42,6 @@ export type WebviewToExt =
 
 /** Extensão para a webview. */
 export type ExtToWebview =
-  | { type: 'state'; state: string; runtime?: RuntimeInfo | null; message?: string }
+  | { type: 'state'; items: StatusItem[]; runtime: RuntimeInfo | null }
   | { type: 'map'; entries: SourceEntry[] }
   | { type: 'snippet'; id: string; file: string; line: number; text: string };

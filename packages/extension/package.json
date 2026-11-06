@@ -1,0 +1,14 @@
+{
+  "name": "codeframe",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@codeframe/adapter-laravel-inertia": "^0.1.0",
+    "@codeframe/core": "^0.1.0"
+  }
+}
