@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import type { ExtToWebview, RuntimeInfo, SourceEntry } from '@codeframe/core';
+import type { ExtToWebview, NodeInfo, RuntimeInfo, SourceEntry } from '@codeframe/core';
 import { detectStyleContext, type StyleContext } from '@codeframe/edit-engine';
 import * as actions from './actions.js';
-import { EditService, type StepOutcome } from './edit-service.js';
+import { EditService, type EditOutcome, type StepOutcome } from './edit-service.js';
 import { buildCsp, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml } from './helpers.js';
 import { snippetReply } from './snippet.js';
 import { SourceIndex } from './source-index.js';
@@ -76,6 +76,7 @@ export class CodeframePanel {
       this.panel.webview.onDidReceiveMessage((raw) => void this.onMessage(raw)),
       this.panel.onDidChangeViewState(() => this.syncPolling()),
       this.panel.onDidDispose(() => this.dispose()),
+      ...this.watchStyleInputs(),
     );
     this.unsubscribe = deps.state.onChange((s) => void this.onState(s));
 
@@ -193,25 +194,51 @@ export class CodeframePanel {
       case 'openSettings':
         return actions.openSettings();
       case 'edit': {
-        const r = await this.edits.edit(msg.op);
-        this.post(r.ok ? { type: 'editResult', requestId: msg.requestId, ok: true } : { type: 'editResult', requestId: msg.requestId, ...r });
-        this.post({ type: 'history', state: this.edits.historyState() });
+        // Always answers, so the panel never waits forever for an `editResult`.
+        let r: EditOutcome = { ok: false, reason: 'writeFailed', detail: null };
+        try {
+          r = await this.edits.edit(msg.op);
+        } catch (err) {
+          r = { ok: false, reason: 'unsupported', detail: String(err) };
+        } finally {
+          this.post(r.ok ? { type: 'editResult', requestId: msg.requestId, ok: true } : { type: 'editResult', requestId: msg.requestId, ...r });
+          this.post({ type: 'history', state: this.edits.historyState() });
+        }
         return;
       }
-      case 'describe':
-        this.post({ type: 'nodeInfo', id: msg.id, info: await this.edits.describe(msg.id) });
+      case 'describe': {
+        let info: NodeInfo | null = null;
+        try {
+          info = await this.edits.describe(msg.id);
+        } catch {
+          info = null;
+        }
+        this.post({ type: 'nodeInfo', id: msg.id, info });
         return;
+      }
       case 'undo':
       case 'redo':
-        warnStep(msg.type === 'undo' ? await this.edits.undo() : await this.edits.redo());
-        this.post({ type: 'history', state: this.edits.historyState() });
+        try {
+          warnStep(msg.type === 'undo' ? await this.edits.undo() : await this.edits.redo());
+        } catch {
+          warnStep({ ok: false, reason: 'writeFailed' });
+        } finally {
+          this.post({ type: 'history', state: this.edits.historyState() });
+        }
         return;
       case 'setLocale':
         return;
     }
   }
 
-  /** Once per panel session (R2: no rule files). `sample` is the first template edited. */
+  /** The cached style context is dropped when `package.json` or `codeframe.config.json` changes. */
+  private watchStyleInputs(): vscode.Disposable[] {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.deps.root), '{package.json,codeframe.config.json}'));
+    const reset = () => (this.styleContext = null);
+    return [watcher, watcher.onDidCreate(reset), watcher.onDidChange(reset), watcher.onDidDelete(reset)];
+  }
+
+  /** Once per panel session (R2: no rule files), until its inputs change. `sample` is the template being edited. */
   private detectStyle(sample: string): StyleContext {
     const at = (name: string) => `${this.deps.root.replace(/[\\/]+$/, '')}/${name}`;
     return detectStyleContext({ packageJson: this.deps.readSync(at('package.json')), config: this.deps.readSync(at('codeframe.config.json')) }, sample);
@@ -243,21 +270,27 @@ export class CodeframePanel {
   }
 }
 
-/** The open document's text when there is one (what the editor and the write see), else the file on disk. */
+/**
+ * Always the document's text (`openTextDocument`), never raw disk bytes: source, write and history
+ * then share the editor's decoding (`files.encoding`) and EOL normalization.
+ */
 async function readDocument(path: string): Promise<string> {
-  const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && actions.samePath(d.uri.fsPath, path));
-  if (open) return open.getText();
-  return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.file(path)));
+  return (await vscode.workspace.openTextDocument(vscode.Uri.file(path))).getText();
 }
 
-/** Replaces the whole document through a `WorkspaceEdit` (so the editor's own undo works) and saves (so Vite sees it). */
-async function writeDocument(path: string, text: string): Promise<boolean> {
+/**
+ * Replaces the whole document through a `WorkspaceEdit` (so the editor's own undo works) and saves
+ * (so Vite sees it). The user's save participants (format on save...) still run; the text returned is
+ * what was actually saved, which the history records. Null when the edit or the save was refused.
+ */
+async function writeDocument(path: string, text: string): Promise<string | null> {
   const uri = vscode.Uri.file(path);
   const doc = await vscode.workspace.openTextDocument(uri);
   const edit = new vscode.WorkspaceEdit();
   edit.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), text);
-  if (!(await vscode.workspace.applyEdit(edit))) return false;
-  return doc.save();
+  if (!(await vscode.workspace.applyEdit(edit))) return null;
+  if (!(await doc.save())) return null;
+  return doc.getText();
 }
 
 function warnStep(r: StepOutcome): void {

@@ -13,10 +13,13 @@ export type EditServiceDeps = {
   entry: (id: string) => SourceEntry | undefined;
   /** Re-fetches the map from Vite. */
   refreshMap: () => Promise<void>;
-  /** Text of an absolute path (throws when missing). */
+  /** Text of an absolute path as the editor sees it (throws when missing). */
   readFile: (absPath: string) => Promise<string>;
-  /** Replaces the whole text and saves; false when the editor refused. */
-  writeFile: (absPath: string, text: string) => Promise<boolean>;
+  /**
+   * Replaces the whole text and saves. Returns the text actually saved (save participants such as
+   * format on save may change it), or null when the editor refused.
+   */
+  writeFile: (absPath: string, text: string) => Promise<string | null>;
   /** True when the file has unsaved changes in an editor. */
   isDirty: (absPath: string) => boolean;
   /** Style context of the project; `sample` is the template being edited. */
@@ -71,7 +74,13 @@ export class EditService {
       } catch {
         return fail('notFound');
       }
-      const r = applyEdit(source, entry, op, deps.styleContext(source), baseName(entry.file));
+      let r: ReturnType<typeof applyEdit>;
+      try {
+        r = applyEdit(source, entry, op, deps.styleContext(source), baseName(entry.file));
+      } catch (err) {
+        // A source the engine did not expect: answer instead of leaving the panel waiting.
+        return fail('unsupported', String(err));
+      }
       if (!r.ok) {
         if (r.reason === 'stale' && !refreshed) {
           await refresh();
@@ -82,8 +91,9 @@ export class EditService {
       if (r.text === source) return { ok: true };
       // The read was async: re-check the editor before writing.
       if (deps.isDirty(path)) return fail('dirty');
-      if (!(await this.write(path, r.text))) return fail('writeFailed');
-      this.history.push({ label: editLabel(op, deps.l10n), files: [{ path, before: source, after: r.text }] });
+      const saved = await this.write(path, r.text);
+      if (saved === null) return fail('writeFailed');
+      this.history.push({ label: editLabel(op, deps.l10n), files: [{ path, before: source, after: saved }] });
       return { ok: true };
     }
   }
@@ -96,7 +106,13 @@ export class EditService {
         const path = resolveInside(this.deps.root, entry.file);
         if (!path) return null;
         const info = await this.deps.readFile(path).then(
-          (source) => describeNode(source, entry),
+          (source) => {
+            try {
+              return describeNode(source, entry);
+            } catch {
+              return null;
+            }
+          },
           () => null,
         );
         if (info) return info;
@@ -123,17 +139,24 @@ export class EditService {
     if (!next) return { ok: false, reason: 'empty' };
     if (next.files.some((f) => this.deps.isDirty(f.path))) return { ok: false, reason: 'dirty' };
     const read = (p: string) => this.deps.readFile(p).catch(() => null);
-    const r = which === 'undo' ? await this.history.undo(read) : await this.history.redo(read);
-    if (!r.ok) return r;
-    for (const w of r.writes) if (!(await this.write(w.path, w.text))) return { ok: false, reason: 'writeFailed' };
+    // Re-checked after the async reads, right before the stacks move and the files are written.
+    const clean = (e: { files: { path: string }[] }) => !e.files.some((f) => this.deps.isDirty(f.path));
+    const r = which === 'undo' ? await this.history.undo(read, clean) : await this.history.redo(read, clean);
+    if (!r.ok) return { ok: false, reason: r.reason === 'blocked' ? 'dirty' : r.reason };
+    for (const w of r.writes) {
+      const saved = await this.write(w.path, w.text);
+      if (saved === null) return { ok: false, reason: 'writeFailed' };
+      this.history.saved(which, w.path, saved);
+    }
     return { ok: true };
   }
 
-  private async write(path: string, text: string): Promise<boolean> {
+  /** The saved text, or null when the write failed. */
+  private async write(path: string, text: string): Promise<string | null> {
     try {
       return await this.deps.writeFile(path, text);
     } catch {
-      return false;
+      return null;
     }
   }
 }

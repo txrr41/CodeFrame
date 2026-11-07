@@ -106,12 +106,14 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const BARE = new Set(['ready', 'runDev', 'installPlugin', 'applySessionFix', 'openSettings', 'treeChanged', 'undo', 'redo']);
 const STYLE_SET = new Set<string>(STYLE_PROPS);
 const STATES = new Set(['hover', 'focus', 'active']);
+/** Ids, class names and prop names: non-empty, no whitespace, no quotes. */
+const isToken = (v: unknown): v is string => isStr(v) && /^[^\s"'`]+$/.test(v);
 
 /** Validates an edit op and rebuilds it with only the known fields; null when malformed. */
 export function parseEditOp(raw: unknown): EditOp | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const o = raw as Record<string, unknown>;
-  if (!isStr(o.id)) return null;
+  if (!isToken(o.id)) return null;
   const id = o.id;
   switch (o.kind) {
     case 'setText':
@@ -119,16 +121,18 @@ export function parseEditOp(raw: unknown): EditOp | null {
     case 'setProp': {
       const v = o.value;
       const okValue = v === null || isStr(v) || isNum(v) || typeof v === 'boolean';
-      return isStr(o.name) && okValue ? { kind: 'setProp', id, name: o.name, value: v as string | number | boolean | null } : null;
+      return isToken(o.name) && okValue ? { kind: 'setProp', id, name: o.name, value: v as string | number | boolean | null } : null;
     }
     case 'addClass':
     case 'removeClass':
-      return isStr(o.className) ? { kind: o.kind, id, className: o.className } : null;
+      return isToken(o.className) ? { kind: o.kind, id, className: o.className } : null;
     case 'setStyle': {
       if (!isStr(o.property) || !STYLE_SET.has(o.property)) return null;
       if (!(o.value === null || isStr(o.value))) return null;
-      if (!(o.state === null || (isStr(o.state) && STATES.has(o.state)))) return null;
-      return { kind: 'setStyle', id, property: o.property as StyleProp, value: o.value, state: o.state as PseudoState | null };
+      // `state` is always sent (null when none); a missing one is treated as null to be safe.
+      const state = o.state ?? null;
+      if (!(state === null || (isStr(state) && STATES.has(state)))) return null;
+      return { kind: 'setStyle', id, property: o.property as StyleProp, value: o.value, state: state as PseudoState | null };
     }
     default:
       return null;

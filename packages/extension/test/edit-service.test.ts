@@ -25,9 +25,9 @@ function setup(over: Partial<EditServiceDeps> = {}, entry: SourceEntry | null = 
       if (t === undefined) throw new Error('ENOENT');
       return t;
     }),
-    writeFile: vi.fn(async (p: string, text: string) => {
+    writeFile: vi.fn(async (p: string, text: string): Promise<string | null> => {
       files.set(p, text);
-      return true;
+      return text;
     }),
     isDirty: vi.fn(() => false),
     styleContext: vi.fn(() => ({ strategy: 'scoped' as const, bem: false })),
@@ -83,7 +83,7 @@ describe('EditService.edit', () => {
   });
 
   it('writeFailed when the write is refused', async () => {
-    const { svc } = setup({ writeFile: vi.fn(async () => false) });
+    const { svc } = setup({ writeFile: vi.fn(async () => null) });
     expect(await svc.edit(setText('Tchau'))).toEqual({ ok: false, reason: 'writeFailed', detail: null });
     expect(svc.historyState().canUndo).toBe(false);
   });
@@ -141,6 +141,48 @@ describe('EditService history', () => {
   });
 });
 
+describe('EditService with save participants', () => {
+  /** Format on save: the saved text is not the engine's text. */
+  const formatting = (files: () => Map<string, string>) =>
+    vi.fn(async (p: string, text: string): Promise<string | null> => {
+      const saved = text.replace(/\n*$/, '\n\n');
+      files().set(p, saved);
+      return saved;
+    });
+
+  it('records the saved text, so undo and redo still work', async () => {
+    let fs: Map<string, string> = new Map();
+    const { svc, files } = setup({ writeFile: formatting(() => fs) });
+    fs = files;
+    expect(await svc.edit(setText('Tchau'))).toEqual({ ok: true });
+    expect(files.get(PATH)).toBe(SRC.replace('Oi', 'Tchau') + '\n');
+    expect(await svc.undo()).toEqual({ ok: true });
+    expect(files.get(PATH)).toBe(SRC + '\n');
+    expect(await svc.redo()).toEqual({ ok: true });
+    expect(files.get(PATH)).toBe(SRC.replace('Oi', 'Tchau') + '\n');
+    expect(await svc.undo()).toEqual({ ok: true });
+  });
+});
+
+describe('EditService dirty during a step', () => {
+  it('re-checks dirty right before writing and keeps the entry', async () => {
+    let dirty = false;
+    const { svc, deps, files } = setup({ isDirty: () => dirty });
+    await svc.edit(setText('Tchau'));
+    const read = deps.readFile as ReturnType<typeof vi.fn>;
+    const original = read.getMockImplementation()!;
+    read.mockImplementation(async (p: string) => {
+      dirty = true; // the user types while the step reads the file
+      return original(p);
+    });
+    (deps.writeFile as ReturnType<typeof vi.fn>).mockClear();
+    expect(await svc.undo()).toEqual({ ok: false, reason: 'dirty' });
+    expect(deps.writeFile).not.toHaveBeenCalled();
+    expect(files.get(PATH)).toBe(SRC.replace('Oi', 'Tchau'));
+    expect(svc.historyState().canUndo).toBe(true);
+  });
+});
+
 describe('EditService.describe', () => {
   it('describes the node', async () => {
     const { svc } = setup();
@@ -187,6 +229,19 @@ describe('parseWebviewMessage (edit messages)', () => {
     expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setStyle', id: 'x', property: 'color', value: 'red', state: 'visited' } })).toBeNull();
     expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setProp', id: 'x', name: 'a', value: {} } })).toBeNull();
     expect(parseWebviewMessage({ type: 'edit', op: { kind: 'setText', id: 'x', text: 'Oi' } })).toBeNull();
+  });
+  it('rejects empty ids, names and classes, or ones with spaces or quotes', () => {
+    for (const id of ['', 'a b', 'a"b', "a'b"]) expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setText', id, text: 'Oi' } })).toBeNull();
+    for (const className of ['', 'a b', 'a"b', "a'b", 'a\tb'])
+      expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'addClass', id: 'x', className } })).toBeNull();
+    for (const name of ['', 'a b', 'a"b', "a'b"]) expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setProp', id: 'x', name, value: 1 } })).toBeNull();
+  });
+  it('treats a missing style state as null', () => {
+    expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setStyle', id: 'x', property: 'color', value: 'red' } })).toEqual({
+      type: 'edit',
+      requestId: 1,
+      op: { kind: 'setStyle', id: 'x', property: 'color', value: 'red', state: null },
+    });
   });
   it('accepts describe, undo, redo', () => {
     expect(parseWebviewMessage({ type: 'describe', id: 'x' })).toEqual({ type: 'describe', id: 'x' });
