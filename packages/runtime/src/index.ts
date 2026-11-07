@@ -1,10 +1,12 @@
 import { createBridge } from './bridge.js';
+import { createKeyForwarder } from './keys.js';
 import { createPicker, type Picker } from './picker.js';
 import { buildTree } from './tree.js';
 import { isRelevantMutation } from './ids.js';
 
 export { createBridge, type Bridge, type BridgeHandlers } from './bridge.js';
 export { keyOf, readIds } from './ids.js';
+export { createKeyForwarder } from './keys.js';
 export { createPicker, type Picker } from './picker.js';
 export { buildTree } from './tree.js';
 export type { Mode } from '@codeframe/core';
@@ -51,6 +53,7 @@ export function startRuntime(opts: { token: string; version: string }): void {
     },
   });
   picker = createPicker(win, bridge);
+  createKeyForwarder(win, bridge);
 
   // `attributeFilter` cannot match the `data-cf-u-*` prefix, so attribute records are filtered here.
   new MutationObserver((records) => {

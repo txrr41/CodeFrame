@@ -132,15 +132,24 @@ function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 }
 
-function onKeydown(e: KeyboardEvent) {
-  if (e.defaultPrevented || isTyping(e.target) || snippet.value) return;
-  if ((e.key === 'e' || e.key === 'E') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    e.preventDefault();
+/** E toggles the mode; Esc (edit mode) selects the parent. True when the key was handled. */
+function shortcut(key: 'e' | 'Escape'): boolean {
+  if (snippet.value) return false;
+  if (key === 'e') {
     mode.value = editing.value ? 'navigate' : 'edit';
-  } else if (e.key === 'Escape' && editing.value && selected.value) {
-    e.preventDefault();
-    selectKey(parents.value.get(selected.value.key) ?? null);
+    return true;
   }
+  if (editing.value && selected.value) {
+    selectKey(parents.value.get(selected.value.key) ?? null);
+    return true;
+  }
+  return false;
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.defaultPrevented || isTyping(e.target)) return;
+  const isE = (e.key === 'e' || e.key === 'E') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if ((isE && shortcut('e')) || (e.key === 'Escape' && shortcut('Escape'))) e.preventDefault();
 }
 
 const off: (() => void)[] = [];
@@ -195,6 +204,7 @@ onBeforeUnmount(() => {
         :label="selectedLabel"
         @tree="onTree"
         @select="onRuntimeSelect"
+        @key="shortcut"
       />
       <p v-else class="cf-app__waiting">{{ t('canvas.waiting') }}</p>
     </main>

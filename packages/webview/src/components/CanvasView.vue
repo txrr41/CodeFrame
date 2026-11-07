@@ -14,7 +14,7 @@ const props = defineProps<{
   selectedKey: string | null;
   label: string;
 }>();
-const emit = defineEmits<{ tree: [tree: TreeNode[]]; select: [node: NodeRef | null]; hover: [node: NodeRef | null] }>();
+const emit = defineEmits<{ tree: [tree: TreeNode[]]; select: [node: NodeRef | null]; hover: [node: NodeRef | null]; key: [key: 'Escape' | 'e'] }>();
 
 const container = ref<HTMLElement | null>(null);
 const frame = ref<HTMLIFrameElement | null>(null);
@@ -90,6 +90,10 @@ function onMessage(e: MessageEvent) {
       break;
     case 'cf:rect':
       if (typeof msg.key === 'string') rects.value = { ...rects.value, [msg.key]: msg.rect };
+      break;
+    case 'cf:key':
+      // Shortcuts pressed while the focus is inside the app.
+      if (msg.key === 'Escape' || msg.key === 'e') emit('key', msg.key);
       break;
   }
 }

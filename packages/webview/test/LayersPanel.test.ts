@@ -174,6 +174,28 @@ describe('App selection', () => {
     expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:selectByKey', key: 'aaaaaaa#0' }, 'http://localhost:5173');
   });
 
+  it('E and Esc pressed inside the app (cf:key) work like the webview shortcuts', async () => {
+    const { w, fromRuntime } = await mountApp();
+    fromRuntime({ type: 'cf:key', key: 'e' });
+    await flushPromises();
+    expect(w.get('[data-test=mode-edit]').attributes('aria-pressed')).toBe('true');
+    fromRuntime({ type: 'cf:select', node: { key: 'aaaaaaa#0', ownId: 'aaaaaaa', useIds: [] } });
+    await flushPromises();
+    fromRuntime({ type: 'cf:key', key: 'Escape' });
+    await flushPromises();
+    expect(w.get('[role=treeitem][aria-selected=true]').attributes('data-key')).toBe('root000#0');
+    fromRuntime({ type: 'cf:key', key: 'e' });
+    await flushPromises();
+    expect(w.get('[data-test=mode-navigate]').attributes('aria-pressed')).toBe('true');
+  });
+
+  it('cf:key from anything but the app iframe is ignored', async () => {
+    const { w } = await mountApp();
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'cf:key', key: 'e' }, origin: 'http://localhost:5173', source: window }));
+    await flushPromises();
+    expect(w.get('[data-test=mode-navigate]').attributes('aria-pressed')).toBe('true');
+  });
+
   it('arrow keys in navigate mode move from the kept selection and switch to edit', async () => {
     const { w } = await mountApp();
     await selectNode(w, 'aaaaaaa#0');

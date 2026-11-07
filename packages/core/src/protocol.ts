@@ -21,7 +21,9 @@ export type RuntimeToHost =
   | { type: 'cf:hover'; node: NodeRef | null }
   | { type: 'cf:select'; node: NodeRef | null }
   | { type: 'cf:rect'; key: string; rect: Rect | null }
-  | { type: 'cf:tree'; tree: TreeNode[] };
+  | { type: 'cf:tree'; tree: TreeNode[] }
+  /** A Codeframe shortcut pressed while the focus is inside the app (the webview does not see it). */
+  | { type: 'cf:key'; key: 'Escape' | 'e' };
 
 /** Host para o runtime. */
 export type HostToRuntime =
