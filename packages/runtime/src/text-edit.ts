@@ -8,7 +8,7 @@ export type TextEditor = {
   dispose(): void;
 };
 
-type Session = { el: HTMLElement; key: string; original: string; attr: string | null };
+type Session = { el: HTMLElement; key: string; original: string; attr: string | null; nodes: Node[]; data: string[] };
 
 /** Only elements whose children are all text nodes (and that have some) can be edited in place. */
 function isTextOnly(el: Element): boolean {
@@ -41,8 +41,14 @@ export function createTextEditor(
     s.el.removeEventListener('keydown', onKeydown);
     s.el.removeEventListener('focusout', onFocusOut);
     restoreAttr(s);
-    if (!commit) {
-      s.el.textContent = s.original;
+    if (!commit || text === '') {
+      // Put back the very same nodes: frameworks keep references to them.
+      s.nodes.forEach((n, i) => {
+        if (n instanceof Text) n.data = s.data[i] ?? '';
+      });
+      if (s.el.childNodes.length !== s.nodes.length || s.nodes.some((n, i) => s.el.childNodes[i] !== n)) {
+        s.el.replaceChildren(...s.nodes);
+      }
       return;
     }
     if (text !== s.original && bridge.isReady()) bridge.send({ type: 'cf:textCommit', key: s.key, text });
@@ -50,11 +56,13 @@ export function createTextEditor(
 
   const onKeydown = (e: Event) => {
     const k = e as KeyboardEvent;
+    if (k.isComposing) return;
     if (k.key === 'Enter' && !k.shiftKey) {
       k.preventDefault();
       end(true);
     } else if (k.key === 'Escape') {
       k.preventDefault();
+      k.stopPropagation();
       end(false);
     }
   };
@@ -66,7 +74,15 @@ export function createTextEditor(
     if (!el || !isTextOnly(el)) return;
     const key = keyOf(el);
     if (!key) return;
-    session = { el, key, original: el.textContent ?? '', attr: el.getAttribute('contenteditable') };
+    const nodes = [...el.childNodes];
+    session = {
+      el,
+      key,
+      original: el.textContent ?? '',
+      attr: el.getAttribute('contenteditable'),
+      nodes,
+      data: nodes.map((n) => (n instanceof Text ? n.data : '')),
+    };
     el.setAttribute('contenteditable', 'plaintext-only');
     el.addEventListener('keydown', onKeydown);
     el.addEventListener('focusout', onFocusOut);

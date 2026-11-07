@@ -124,4 +124,45 @@ describe('inline text editing', () => {
     key(h1(), 'Escape');
     expect(env.parentPost.mock.calls.some((c) => c[0].type === 'cf:key')).toBe(false);
   });
+
+  it('cancel keeps the original Text node (frameworks hold a reference to it)', () => {
+    const node = h1().firstChild;
+    dbl(h1());
+    h1().textContent = 'Bye'; // replaces the Text node, as a browser may do while editing
+    key(h1(), 'Escape');
+    expect(h1().firstChild).toBe(node);
+    expect(h1().textContent).toBe('Hello');
+  });
+
+  it('Enter/Esc during IME composition do nothing', () => {
+    dbl(h1());
+    h1().textContent = 'Bye';
+    key(h1(), 'Enter', { isComposing: true });
+    key(h1(), 'Escape', { isComposing: true });
+    expect(commits()).toEqual([]);
+    expect(h1().hasAttribute('contenteditable')).toBe(true);
+  });
+
+  it('Esc does not reach the app handlers', () => {
+    let reached = false;
+    document.body.addEventListener('keydown', () => (reached = true));
+    dbl(h1());
+    key(h1(), 'Escape');
+    expect(reached).toBe(false);
+  });
+
+  it('an empty text is not committed: it restores the original', () => {
+    dbl(h1());
+    h1().textContent = '';
+    key(h1(), 'Enter');
+    expect(commits()).toEqual([]);
+    expect(h1().textContent).toBe('Hello');
+  });
+
+  it('control: E and Esc are forwarded when not editing', () => {
+    key(document.body, 'e');
+    key(document.body, 'Escape');
+    const keys = env.parentPost.mock.calls.map((c) => c[0]).filter((m) => m.type === 'cf:key');
+    expect(keys.map((m) => m.key)).toEqual(['e', 'Escape']);
+  });
 });
