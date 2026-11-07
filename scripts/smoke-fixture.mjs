@@ -27,7 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const withTimeout = (promise, ms, what) =>
   Promise.race([promise, sleep(ms).then(() => { throw new Error(`timeout (${ms} ms): ${what}`); })]);
 const runtimeFile = (root) => join(root, '.codeframe', 'runtime.json');
-const rmDir = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+const rmDir = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
 /** Synchronous cleanups the watchdog can still run when everything else hangs. */
 const pendingCleanups = new Set();

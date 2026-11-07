@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { build, createServer, type ViteDevServer } from 'vite';
 import codeframe from '../src/index.js';
@@ -10,7 +11,11 @@ import { parseRuntimeInfo, type RuntimeInfo, type SourceEntry } from '@codeframe
 // The extension's real client code, against this real server (the contract between the two packages).
 import { fetchMap, probe, type FetchLike } from '../../extension/src/runtime-service.js';
 
-const fixture = fileURLToPath(new URL('../../../fixtures/vue-vite', import.meta.url));
+const fixtureSource = fileURLToPath(new URL('../../../fixtures/vue-vite', import.meta.url));
+// A private copy next to the committed fixture (same depth, so the config's relative plugin import
+// and the root node_modules still resolve). Never touches the committed fixture or its dev server.
+const fixture = join(dirname(fixtureSource), `.tmp-plugin-test-${randomBytes(6).toString('hex')}`);
+const rmDir = (dir: string) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 const configFile = join(fixture, 'vite.config.ts');
 const runtimeFile = join(fixture, '.codeframe/runtime.json');
 
@@ -20,6 +25,10 @@ let info: RuntimeInfo;
 let closed = false;
 
 beforeAll(async () => {
+  cpSync(fixtureSource, fixture, {
+    recursive: true,
+    filter: (src) => !src.split(sep).some((part) => part === 'node_modules' || part === '.codeframe'),
+  });
   server = await createServer({ root: fixture, configFile, logLevel: 'silent', server: { port: 0, host: '127.0.0.1' } });
   await server.listen();
   url = server.resolvedUrls!.local[0]!;
@@ -28,7 +37,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!closed) await server.close();
-  await rm(join(fixture, '.codeframe'), { recursive: true, force: true });
+  await rmDir(fixture);
 });
 
 describe('codeframe vite plugin', () => {
@@ -134,7 +143,7 @@ describe('laravel project', () => {
       expect(rt).toMatchObject({ framework: 'laravel-inertia', appUrl: 'http://passeweb.test:8000', viteUrl: new URL(s.resolvedUrls!.local[0]!).origin });
     } finally {
       await s.close();
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -157,7 +166,7 @@ describe('project outside the codeframe repo', () => {
       expect(await res.text()).toContain('function startRuntime');
     } finally {
       await s.close();
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
