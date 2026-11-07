@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@codeframe/core": "^0.1.0",
-    "@vue/compiler-sfc": "^3.5.0"
+    "@vue/compiler-sfc": "^3.5.0",
+    "magic-string": "^0.30.0"
   }
 }
