@@ -6,7 +6,7 @@ import { t } from '../src/i18n';
 import { posted } from './vscode-stub';
 
 const runtime = { viteUrl: 'http://localhost:5173', appUrl: 'http://localhost:5173/', pid: 1, pluginVersion: '0.1.0', framework: 'vue-vite', token: 'tok' };
-const ext = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+const ext = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data, origin: window.location.origin }));
 
 describe('App', () => {
   let w: VueWrapper | undefined;

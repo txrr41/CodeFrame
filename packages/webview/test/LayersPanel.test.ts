@@ -64,7 +64,7 @@ describe('App selection', () => {
     posted.length = 0;
   });
 
-  const ext = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+  const ext = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data, origin: window.location.origin }));
 
   async function mountApp() {
     const wrapper = mount(App, { attachTo: document.body });

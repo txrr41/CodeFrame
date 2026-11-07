@@ -19,7 +19,7 @@ const tree: TreeNode[] = [{ ...node, children: [] }];
 
 it('the overlay label and the inspector use the same id (own id first), and list every use site', async () => {
   const w = mount(App, { attachTo: document.body });
-  const ext = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+  const ext = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data, origin: window.location.origin }));
   ext({ type: 'setLocale', locale: 'en' });
   ext({
     type: 'state',

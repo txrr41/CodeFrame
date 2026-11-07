@@ -18,11 +18,11 @@ function vscode(): VsCodeApi {
 }
 
 /**
- * Messages from the extension come from this window or its parent (the VS Code webview host).
- * Anything else (the app iframe, for instance) is not the extension.
+ * VS Code delivers extension messages from its own host frame (not `window.parent`), always with the
+ * webview's own origin. The app iframe has the app's origin, so it never passes.
  */
 function fromExtension(e: MessageEvent): boolean {
-  if (e.source !== null && e.source !== window && e.source !== window.parent) return false;
+  if (e.origin !== window.location.origin) return false;
   const data = e.data as { type?: unknown } | null;
   return typeof data === 'object' && data !== null && typeof data.type === 'string' && EXT_TYPES.has(data.type);
 }
