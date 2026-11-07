@@ -1,5 +1,6 @@
 {
   ".env changed while the diff was open. Nothing was written; try again.": "O .env mudou enquanto a comparação estava aberta. Nada foi gravado; tente de novo.",
+  ".env has unsaved changes in the editor. Save or revert them, then review the session fix again.": "O .env tem alterações não salvas no editor. Salve ou descarte, depois revise o ajuste de sessão de novo.",
   ".env is tracked by git, so Codeframe will not change it. Set SESSION_SAME_SITE=none and SESSION_SECURE_COOKIE=true yourself in a local, untracked file.": "O .env está versionado no git, então o Codeframe não vai mexer nele. Defina SESSION_SAME_SITE=none e SESSION_SECURE_COOKIE=true você mesmo num arquivo local fora do git.",
   ".env ↔ local session fix (Codeframe)": ".env ↔ ajuste local de sessão (Codeframe)",
   "Apply": "Aplicar",
@@ -17,5 +18,6 @@
   "No dev script found. Add a \"dev\" script to package.json (or composer.json) and start the project yourself.": "Nenhum script \"dev\" encontrado. Adicione um script \"dev\" ao package.json (ou ao composer.json) e rode o projeto você mesmo.",
   "Open a folder with a Vite project to use Codeframe.": "Abra uma pasta com um projeto Vite para usar o Codeframe.",
   "Sets SESSION_SAME_SITE=none and SESSION_SECURE_COOKIE=true in .env so the login works inside the canvas. Only this local .env is changed.": "Define SESSION_SAME_SITE=none e SESSION_SECURE_COOKIE=true no .env para o login funcionar dentro do canvas. Só este .env local muda.",
-  "The local session settings are already adjusted.": "A sessão local já está ajustada."
+  "The local session settings are already adjusted.": "A sessão local já está ajustada.",
+  "The session fix needs the app on https (for example a \"secure\" site in Herd) or on localhost; on {0} it would break the login. Nothing was changed.": "O ajuste de sessão precisa do app em https (por exemplo um site \"secure\" no Herd) ou em localhost; em {0} ele quebraria o login. Nada foi alterado."
 }

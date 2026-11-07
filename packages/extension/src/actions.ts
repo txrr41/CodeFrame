@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { proposeSessionFix } from '@codeframe/adapter-laravel-inertia';
+import { isSecureAppUrl, proposeSessionFix } from '@codeframe/adapter-laravel-inertia';
 import { resolveInside } from './helpers.js';
 
 /** Reads a file synchronously; null when it does not exist or cannot be read. */
@@ -111,13 +111,30 @@ async function readText(uri: vscode.Uri): Promise<string | null> {
 /** True when `file` (relative to `root`) is tracked by git. */
 export type IsTracked = (root: string, file: string) => Promise<boolean>;
 
+const samePath = (a: string, b: string) => {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+};
+
 /**
  * Shows the diff between the real `.env` and the proposal, then asks with a modal.
  * Writes only `.env` (never `.env.production`), never when git tracks it, only on confirm,
- * and only if `.env` did not change meanwhile.
+ * and only if `.env` did not change meanwhile. Refuses when the app is not in a secure context
+ * (`appUrl` neither https nor localhost: the secure cookie would break the login) and while
+ * `.env` has unsaved changes in an editor.
  */
-export async function applySessionFix(root: string, proposals: ProposalProvider, isTracked: IsTracked): Promise<boolean> {
+export async function applySessionFix(root: string, proposals: ProposalProvider, isTracked: IsTracked, appUrl: string | null): Promise<boolean> {
+  if (!appUrl || !isSecureAppUrl(appUrl)) {
+    void vscode.window.showWarningMessage(
+      vscode.l10n.t('The session fix needs the app on https (for example a "secure" site in Herd) or on localhost; on {0} it would break the login. Nothing was changed.', appUrl ?? 'APP_URL'),
+    );
+    return false;
+  }
   const envUri = vscode.Uri.file(join(root, '.env'));
+  if (vscode.workspace.textDocuments.some((d) => d.isDirty && samePath(d.uri.fsPath, envUri.fsPath))) {
+    void vscode.window.showWarningMessage(vscode.l10n.t('.env has unsaved changes in the editor. Save or revert them, then review the session fix again.'));
+    return false;
+  }
   const current = await readText(envUri);
   if (current === null) {
     void vscode.window.showInformationMessage(vscode.l10n.t('No .env file found in the project.'));

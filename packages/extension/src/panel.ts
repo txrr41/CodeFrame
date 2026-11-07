@@ -173,7 +173,7 @@ export class CodeframePanel {
       case 'installPlugin':
         return actions.installPlugin();
       case 'applySessionFix':
-        if (await actions.applySessionFix(root, this.deps.proposals, this.deps.isTracked)) void this.deps.state.refresh();
+        if (await actions.applySessionFix(root, this.deps.proposals, this.deps.isTracked, this.deps.state.current?.runtime?.appUrl ?? null)) void this.deps.state.refresh();
         return;
       case 'openSettings':
         return actions.openSettings();

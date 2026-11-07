@@ -28,8 +28,22 @@ describe('computeStatus', () => {
   it('session cookie needs fix', () => {
     expect(computeStatus({ ...laravelOk, session: { ok: false } }, clean, '0.1.0')[0]).toMatchObject({ id: 'app', level: 'warn', action: 'applySessionFix' });
   });
+  it('session fix is offered only in a secure context (https or localhost)', () => {
+    const at = (appUrl: string) => computeStatus({ ...mk({ session: { ok: false } }, { framework: 'laravel-inertia', appUrl }) }, clean, '0.1.0')[0];
+    expect(at('https://passeweb.test')).toMatchObject({ detailKey: 'status.app.session', action: 'applySessionFix' });
+    expect(at('http://127.0.0.1:8000')).toMatchObject({ detailKey: 'status.app.session', action: 'applySessionFix' });
+    const insecure = at('http://passeweb.test:8000');
+    expect(insecure).toMatchObject({ id: 'app', level: 'warn', detailKey: 'status.app.sessionNeedsSecure' });
+    expect(insecure.action).toBeUndefined();
+  });
   it('plugin major mismatch warns', () => {
     expect(item(computeStatus(mk({}, { pluginVersion: '1.0.0' }), clean, '0.1.0'), 'plugin').level).toBe('warn');
+  });
+  it('while the major is 0, the minor must match too', () => {
+    const lv = (plugin: string, ext: string) => item(computeStatus(mk({}, { pluginVersion: plugin }), clean, ext), 'plugin').level;
+    expect(lv('0.2.0', '0.1.0')).toBe('warn');
+    expect(lv('0.1.7', '0.1.0')).toBe('ok');
+    expect(lv('1.3.0', '1.0.0')).toBe('ok');
   });
   it('frame blocked is an error with detail', () => {
     const p = mk({ app: { ok: true, status: 200, frameBlocked: true } });
@@ -47,10 +61,13 @@ describe('computeStatus', () => {
 });
 
 describe('computeStatus fixes', () => {
-  it('plugin not declared is a red installPlugin regardless of state', () => {
-    for (const p of [mk({ pluginDeclared: false }), mk({ runtime: null, pidAlive: false, pluginDeclared: false, vitePing: { ok: false }, app: { ok: false, frameBlocked: false } })]) {
-      expect(item(computeStatus(p, clean, '0.1.0'), 'plugin')).toMatchObject({ level: 'error', detailKey: 'status.plugin.missing', action: 'installPlugin' });
-    }
+  it('plugin not declared and nothing running is a red installPlugin', () => {
+    const p = mk({ runtime: null, pidAlive: false, pluginDeclared: false, vitePing: { ok: false }, app: { ok: false, frameBlocked: false } });
+    expect(item(computeStatus(p, clean, '0.1.0'), 'plugin')).toMatchObject({ level: 'error', detailKey: 'status.plugin.missing', action: 'installPlugin' });
+  });
+  it('a live runtime that answers the ping means the plugin is installed, declared or not', () => {
+    expect(item(computeStatus(mk({ pluginDeclared: false }), clean, '0.1.0'), 'plugin')).toMatchObject({ level: 'ok', detailKey: 'status.plugin.ok' });
+    expect(item(computeStatus(mk({ pluginDeclared: false }, { pluginVersion: '0.2.0' }), clean, '0.1.0'), 'plugin')).toMatchObject({ level: 'warn', detailKey: 'status.plugin.mismatch' });
   });
   it('declared plugin with system stopped stays off', () => {
     const p = mk({ runtime: null, pidAlive: false, vitePing: { ok: false }, app: { ok: false, frameBlocked: false } });

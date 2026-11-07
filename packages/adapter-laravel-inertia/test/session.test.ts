@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSessionCookie, proposeSessionFix } from '../src/index.js';
+import { checkSessionCookie, isSecureAppUrl, proposeSessionFix } from '../src/index.js';
 
 describe('session', () => {
   it('checks the cookie settings', () => {
@@ -41,5 +41,25 @@ describe('session edge cases', () => {
     const fixed = proposeSessionFix(env);
     expect(fixed).toBe('SESSION_SAME_SITE=none\nSESSION_SECURE_COOKIE=true\nSESSION_SAME_SITE=none\n');
     expect(checkSessionCookie(fixed).ok).toBe(true);
+  });
+});
+
+describe('inline comments', () => {
+  it('ignores a trailing # comment in unquoted values, keeps # inside quotes', () => {
+    expect(checkSessionCookie('SESSION_SAME_SITE=none # for the canvas\nSESSION_SECURE_COOKIE=true   # https only\n')).toEqual({ ok: true, sameSite: 'none', secure: true });
+    expect(checkSessionCookie('SESSION_SAME_SITE="none # x"\n').sameSite).toBe('none # x');
+    expect(checkSessionCookie("SESSION_SAME_SITE='lax' # quoted, then a comment\n").sameSite).toBe('lax');
+    expect(checkSessionCookie('SESSION_SAME_SITE=lax#x\n').sameSite).toBe('lax#x');
+  });
+});
+
+describe('isSecureAppUrl', () => {
+  it('is true for https and for localhost / loopback over http', () => {
+    for (const u of ['https://passeweb.test', 'http://localhost:8000', 'http://127.0.0.1:8000/', 'http://[::1]:8000', 'http://app.localhost']) {
+      expect(isSecureAppUrl(u), u).toBe(true);
+    }
+  });
+  it('is false for other http hosts and invalid urls', () => {
+    for (const u of ['http://passeweb.test:8000', 'http://192.168.0.10', 'not a url', '']) expect(isSecureAppUrl(u), u).toBe(false);
   });
 });

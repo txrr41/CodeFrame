@@ -80,8 +80,10 @@ export const window = {
 };
 
 export const files = new Map<string, string>();
+export const textDocuments: { uri: Uri; isDirty: boolean }[] = [];
 
 export const workspace = {
+  textDocuments,
   openTextDocument: vi.fn(async (uri: Uri) => ({ uri })),
   registerTextDocumentContentProvider: vi.fn(() => ({ dispose: vi.fn() })),
   fs: {
@@ -110,5 +112,6 @@ export const l10n = { t: (msg: string, ...args: unknown[]) => format(msg, args) 
 export function resetStub(): void {
   window.terminals.length = 0;
   files.clear();
+  textDocuments.length = 0;
   vi.clearAllMocks();
 }

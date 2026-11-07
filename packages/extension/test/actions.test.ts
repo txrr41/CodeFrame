@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { files as fsFiles, resetStub, Uri, window, type FakeTerminal } from './vscode-stub.js';
+import { files as fsFiles, resetStub, textDocuments as stubDocs, Uri, window, type FakeTerminal } from './vscode-stub.js';
 import { applySessionFix, copyPath, installPlugin, openInEditor, pickDevCommand, ProposalProvider, runDev } from '../src/actions.js';
 
 const root = '/work/app';
@@ -92,11 +92,36 @@ describe('applySessionFix', () => {
   const env = 'APP_NAME=x\nSESSION_SAME_SITE=lax\n';
   const fixed = 'APP_NAME=x\nSESSION_SAME_SITE=none\nSESSION_SECURE_COOKIE=true\n';
   const untracked = async () => false;
+  const secure = 'http://localhost:8000';
+
+  it('refuses when the app is not in a secure context (http on a non-localhost host)', async () => {
+    fsFiles.set('/work/app/.env', env);
+    expect(await applySessionFix(root, new ProposalProvider(), untracked, 'http://passeweb.test:8000')).toBe(false);
+    expect(window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining('https'));
+    expect(executeCalls().some((c) => c[0] === 'vscode.diff')).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('refuses while .env is open with unsaved changes', async () => {
+    fsFiles.set('/work/app/.env', env);
+    stubDocs.push({ uri: Uri.file('/work/app/.env'), isDirty: true });
+    expect(await applySessionFix(root, new ProposalProvider(), untracked, secure)).toBe(false);
+    expect(window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining('unsaved'));
+    expect(executeCalls().some((c) => c[0] === 'vscode.diff')).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('goes on when .env is open but saved', async () => {
+    fsFiles.set('/work/app/.env', env);
+    stubDocs.push({ uri: Uri.file('/work/app/.env'), isDirty: false });
+    window.showWarningMessage.mockResolvedValueOnce('Apply');
+    expect(await applySessionFix(root, new ProposalProvider(), untracked, secure)).toBe(true);
+  });
 
   it('refuses a .env tracked by git, before any diff or question', async () => {
     fsFiles.set('/work/app/.env', env);
     const isTracked = vi.fn(async () => true);
-    expect(await applySessionFix(root, new ProposalProvider(), isTracked)).toBe(false);
+    expect(await applySessionFix(root, new ProposalProvider(), isTracked, secure)).toBe(false);
     expect(isTracked).toHaveBeenCalledWith(root, '.env');
     expect(window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining('tracked by git'));
     expect(executeCalls().some((c) => c[0] === 'vscode.diff')).toBe(false);
@@ -107,7 +132,7 @@ describe('applySessionFix', () => {
     fsFiles.set('/work/app/.env', env);
     const proposals = new ProposalProvider();
     window.showWarningMessage.mockResolvedValueOnce('Apply');
-    expect(await applySessionFix(root, proposals, untracked)).toBe(true);
+    expect(await applySessionFix(root, proposals, untracked, secure)).toBe(true);
     const diff = executeCalls().find((c) => c[0] === 'vscode.diff')!;
     expect((diff[1] as Uri).path).toBe('/work/app/.env');
     expect(proposals.provideTextDocumentContent(diff[2] as never)).toBe(fixed);
@@ -119,7 +144,7 @@ describe('applySessionFix', () => {
   });
   it('writes nothing when cancelled', async () => {
     fsFiles.set('/work/app/.env', env);
-    expect(await applySessionFix(root, new ProposalProvider(), untracked)).toBe(false);
+    expect(await applySessionFix(root, new ProposalProvider(), untracked, secure)).toBe(false);
     expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
     expect(fsFiles.get('/work/app/.env')).toBe(env);
   });
@@ -129,11 +154,11 @@ describe('applySessionFix', () => {
       fsFiles.set('/work/app/.env', 'APP_NAME=changed\n');
       return 'Apply';
     });
-    expect(await applySessionFix(root, new ProposalProvider(), untracked)).toBe(false);
+    expect(await applySessionFix(root, new ProposalProvider(), untracked, secure)).toBe(false);
     expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
   });
   it('explains when there is no .env', async () => {
-    expect(await applySessionFix(root, new ProposalProvider(), untracked)).toBe(false);
+    expect(await applySessionFix(root, new ProposalProvider(), untracked, secure)).toBe(false);
     expect(window.showWarningMessage).not.toHaveBeenCalled();
     expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
   });

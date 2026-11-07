@@ -17,6 +17,7 @@ const STATUS_KEYS = [
   'status.app.frameBlocked',
   'status.app.serverError',
   'status.app.session',
+  'status.app.sessionNeedsSecure',
   'status.app.ok',
   'status.vite.stopped',
   'status.vite.ok',

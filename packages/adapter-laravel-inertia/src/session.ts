@@ -9,8 +9,11 @@ function keyPattern(key: string): RegExp {
   return new RegExp(String.raw`^(\s*(?:export\s+)?)${key}\s*=\s*(.*?)\s*$`);
 }
 
-function unquote(value: string): string {
-  return value.replace(/^(["'])(.*)\1$/, '$2');
+/** A quoted value up to its closing quote; otherwise the value without a ` # comment` (dotenv rules). */
+function parseValue(raw: string): string {
+  const quoted = raw.match(/^(["'])(.*?)\1/);
+  if (quoted) return quoted[2];
+  return raw.replace(/\s+#.*$/, '').trim();
 }
 
 function readKey(envText: string, key: string): string | null {
@@ -18,9 +21,26 @@ function readKey(envText: string, key: string): string | null {
   let value: string | null = null;
   for (const line of envText.split(/\r?\n/)) {
     const m = line.match(re);
-    if (m) value = unquote(m[2]);
+    if (m) value = parseValue(m[2]);
   }
   return value;
+}
+
+const LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
+
+/**
+ * True when a page at `appUrl` is a secure context (https, or localhost / loopback over http).
+ * `SESSION_SECURE_COOKIE=true` makes the browser drop the session cookie anywhere else, so the
+ * session fix would break the login there.
+ */
+export function isSecureAppUrl(appUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(appUrl);
+  } catch {
+    return false;
+  }
+  return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOST.test(url.hostname));
 }
 
 export function checkSessionCookie(envText: string): SessionCookieCheck {
