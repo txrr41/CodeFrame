@@ -85,9 +85,18 @@ function generatedBases(sfc: Sfc, node: AstNode, ctx: StyleContext, fileBase: st
   let file = `${kebab(fileBase) || 'c'}-${tag}`;
   if (/^[0-9]/.test(file)) file = `c-${file}`;
   const root = (sfc.templateAst.children ?? []).find((c) => c.type === ELEMENT);
-  const rootClass = root && root !== node ? staticClasses(root)[0] : undefined;
+  const isRoot = !!root && root.loc.start.offset === node.loc.start.offset;
+  const rootClass = root && !isRoot ? staticClasses(root).find((c) => !c.includes('__') && !isUtilityClass(c)) : undefined;
   const bem = ctx.bem && rootClass ? `${rootClass}__${tag}` : null;
   return { preferred: bem ?? file, all: bem ? [bem, file] : [file] };
+}
+
+const UTILITY_PREFIX =
+  /^(d|ma|mx|my|mt|mb|ml|mr|ms|me|pa|px|py|pt|pb|pl|pr|ps|pe|ga|gap|text|font|bg|align|justify|flex|order|elevation|rounded|border|w|h|min|max|position|overflow|float|fill|grid|col|row|offset|space|inset|top|bottom|left|right|z|opacity|shadow|cursor)(-|$)/;
+
+/** Vuetify/Tailwind-like utility classes are not a BEM block. */
+function isUtilityClass(c: string): boolean {
+  return c.includes(':') || c.includes('[') || /^-?[mp][tblrxyase]?-n?\d/.test(c) || UTILITY_PREFIX.test(c) || /^(flex|grid|hidden|block|inline|relative|absolute|fixed|sticky|rounded|shadow|border|truncate|container)$/.test(c);
 }
 
 function findGenerated(node: AstNode, bases: string[]): string | null {
@@ -98,7 +107,7 @@ function findGenerated(node: AstNode, bases: string[]): string | null {
 function newGeneratedName(source: string, sfc: Sfc, node: AstNode, base: string): string {
   const used = new Set<string>();
   walk(sfc.templateAst, (n) => {
-    if (n !== node) for (const c of staticClasses(n)) used.add(c);
+    if (n.loc.start.offset !== node.loc.start.offset) for (const c of staticClasses(n)) used.add(c);
   });
   for (const s of sfc.styles) {
     for (const m of source.slice(s.loc.start.offset, s.loc.end.offset).matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) used.add(m[1]);
@@ -136,10 +145,11 @@ function scanRules(source: string, from: number, to: number, lineComments: boole
   const text = source.slice(0, to);
   const rules: Rule[] = [];
   let depth = 0;
+  let parens = 0;
   let selStart = -1;
   let open = -1;
   for (let i = from; i < to; ) {
-    const j = skip(text, i, lineComments);
+    const j = skip(text, i, lineComments && parens === 0);
     if (j !== i) {
       if (depth === 0 && selStart === -1 && (text[i] === '"' || text[i] === "'")) selStart = i;
       i = j;
@@ -147,11 +157,15 @@ function scanRules(source: string, from: number, to: number, lineComments: boole
     }
     const ch = text[i];
     if (depth === 0 && selStart === -1 && !/\s/.test(ch) && ch !== ';' && ch !== '}') selStart = i;
-    if (ch === '{') {
+    if (ch === '(') parens++;
+    else if (ch === ')') parens = Math.max(0, parens - 1);
+    else if (ch === '{') {
       if (depth === 0) open = i;
       depth++;
+      parens = 0;
     } else if (ch === '}') {
       if (depth > 0) depth--;
+      parens = 0;
       if (depth === 0 && open !== -1 && selStart !== -1) {
         rules.push({ selector: text.slice(selStart, open).trim().replace(/\s+/g, ' '), start: selStart, open, close: i });
         open = -1;
@@ -161,6 +175,26 @@ function scanRules(source: string, from: number, to: number, lineComments: boole
     i++;
   }
   return rules;
+}
+
+/** End of the last character in [from, to) that is neither whitespace nor part of a comment. */
+function contentEnd(source: string, from: number, to: number, lineComments: boolean): number {
+  const text = source.slice(0, to);
+  let last = from;
+  let parens = 0;
+  for (let i = from; i < to; ) {
+    const j = skip(text, i, lineComments && parens === 0);
+    if (j !== i) {
+      if (text[i] === '"' || text[i] === "'") last = j;
+      i = j;
+      continue;
+    }
+    if (text[i] === '(') parens++;
+    else if (text[i] === ')') parens = Math.max(0, parens - 1);
+    if (!/\s/.test(text[i])) last = i + 1;
+    i++;
+  }
+  return last;
 }
 
 /** Declarations directly inside a rule (nested rules are skipped). */
@@ -175,14 +209,14 @@ function scanDecls(source: string, rule: Rule, lineComments: boolean): { decls: 
       const seg = source.slice(segStart, stop);
       const m = /^([-\w]+)\s*:\s*/.exec(seg);
       if (m) {
-        const valueEnd = segStart + seg.replace(/\s+$/, '').length;
+        const valueEnd = contentEnd(source, segStart + m[0].length, stop, lineComments);
         decls.push({ prop: m[1].toLowerCase(), start: segStart, valueStart: segStart + m[0].length, valueEnd, end: semi ? stop + 1 : valueEnd, semi });
       } else hasOther = true;
     }
     segStart = -1;
   };
   for (let i = rule.open + 1; i < rule.close; ) {
-    const j = skip(source.slice(0, rule.close), i, lineComments);
+    const j = skip(source.slice(0, rule.close), i, lineComments && parens === 0);
     if (j !== i) {
       if (source[i] === '/') {
         if (depth === 0 && segStart === -1) hasOther = true;
@@ -237,7 +271,8 @@ function declIndent(source: string, decls: Decl[]): string | null {
 type Block = { block: SFCStyleBlock; from: number; to: number; lineComments: boolean };
 
 function scopedBlock(sfc: Sfc): Block | null {
-  const block = sfc.styles.find((s) => s.scoped && !s.module);
+  // Indented syntaxes (sass, stylus) cannot take a brace rule; `src` blocks live in another file.
+  const block = sfc.styles.find((s) => s.scoped && !s.module && !s.src && !['sass', 'stylus', 'styl'].includes(s.lang ?? ''));
   if (!block) return null;
   return { block, from: block.loc.start.offset, to: block.loc.end.offset, lineComments: !!block.lang && block.lang !== 'css' };
 }
@@ -254,14 +289,20 @@ function blockIndent(source: string, b: Block): string {
   return DEFAULT_INDENT;
 }
 
-function removeDecl(ms: MagicString, source: string, b: Block, className: string, state: PseudoState | null, property: StyleProp): void {
+/** Removes the declaration; returns true when its rule was removed and no other rule uses the class. */
+function removeDecl(ms: MagicString, source: string, b: Block, className: string, state: PseudoState | null, property: StyleProp): boolean {
   const sel = selectorFor(className, state);
-  const rule = scanRules(source, b.from, b.to, b.lineComments).find((r) => r.selector === sel);
-  if (!rule) return;
+  const rules = scanRules(source, b.from, b.to, b.lineComments);
+  const rule = rules.find((r) => r.selector === sel);
+  if (!rule) return false;
   const { decls, hasOther } = scanDecls(source, rule, b.lineComments);
   const targets = decls.filter((d) => d.prop === property);
-  if (targets.length === 0) return;
-  if (!hasOther && targets.length === decls.length) return removeRule(ms, source, rule);
+  if (targets.length === 0) return false;
+  if (!hasOther && targets.length === decls.length) {
+    removeRule(ms, source, rule);
+    const uses = new RegExp(`\\.${escapeRe(className)}(?![\\w-])`);
+    return !rules.some((r) => r !== rule && uses.test(r.selector));
+  }
   for (const d of targets) {
     const ls = lineStartOf(source, d.start);
     const le = lineEndOf(source, d.end);
@@ -272,6 +313,7 @@ function removeDecl(ms: MagicString, source: string, b: Block, className: string
       ms.remove(d.start, e);
     }
   }
+  return false;
 }
 
 function removeRule(ms: MagicString, source: string, rule: Rule): void {
@@ -402,15 +444,15 @@ export function applyStyle(source: string, entry: SourceEntry, op: StyleOp, ctx:
     removeUtilities = staticClasses(node).filter((c) => re.test(c));
     const cls = value === null ? null : utilityClass(strategy, abbr, value, state);
     if (value === null || cls) {
-      rewriteClasses(ms, loc, removeUtilities, cls);
       // A scoped declaration for the same property would fight with the utility.
-      if (generated && block) removeDecl(ms, source, block, generated, state, property);
+      const unused = !!generated && !!block && removeDecl(ms, source, block, generated, state, property);
+      rewriteClasses(ms, loc, unused ? [...removeUtilities, generated!] : removeUtilities, cls);
       return { ok: true, text: ms.toString() };
     }
   }
 
   if (value === null) {
-    if (generated && block) removeDecl(ms, source, block, generated, state, property);
+    if (generated && block && removeDecl(ms, source, block, generated, state, property)) rewriteClasses(ms, loc, [generated], null);
     return { ok: true, text: ms.toString() };
   }
   const className = generated ?? newGeneratedName(source, sfc, node, bases.preferred);
