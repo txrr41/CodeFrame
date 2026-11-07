@@ -74,3 +74,43 @@ describe('minimal patch', () => {
     expect(r.text.length - src.length).toBe(' class="big"'.length);
   });
 });
+
+describe('fix round 1', () => {
+  const st = (text: string): Op => ({ kind: 'setText', id: 'x', text });
+  const add = (className: string): Op => ({ kind: 'addClass', id: 'x', className });
+  const rem = (className: string): Op => ({ kind: 'removeClass', id: 'x', className });
+  const p = (name: string, value: string | number | boolean | null): Op => ({ kind: 'setProp', id: 'x', name, value });
+  it('setText keeps surrounding whitespace', () => {
+    expect(run(T('<h1>\n    Oi\n  </h1>'), h1, st('Tchau'))).toEqual({ ok: true, text: T('<h1>\n    Tchau\n  </h1>') });
+    expect(run(T('<h1>\n  </h1>'), h1, st('A'))).toEqual({ ok: true, text: T('<h1>A\n  </h1>') });
+  });
+  it('setText refuses a comment child', () => expect(run(T('<h1><!-- c -->Oi</h1>'), h1, st('A'))).toMatchObject({ ok: false, reason: 'unsupported' }));
+  it('addClass keeps a multi-line list', () =>
+    expect(run(T('<h1 class="a\n    b">Oi</h1>'), h1, add('c'))).toEqual({ ok: true, text: T('<h1 class="a\n    b c">Oi</h1>') }));
+  it('addClass keeps extra spaces, single quotes and ignores duplicates', () => {
+    expect(run(T("<h1 class='a   b'>Oi</h1>"), h1, add('c'))).toEqual({ ok: true, text: T("<h1 class='a   b c'>Oi</h1>") });
+    expect(run(T('<h1 class="a  b">Oi</h1>'), h1, add('a'))).toEqual({ ok: true, text: T('<h1 class="a  b">Oi</h1>') });
+    expect(run(T('<h1 class="">Oi</h1>'), h1, add('a'))).toEqual({ ok: true, text: T('<h1 class="a">Oi</h1>') });
+  });
+  it('removeClass removes only the token and one whitespace run', () => {
+    expect(run(T('<h1 class="a\n    b\n    c">Oi</h1>'), h1, rem('b'))).toEqual({ ok: true, text: T('<h1 class="a\n    c">Oi</h1>') });
+    expect(run(T('<h1 class="a\n    b\n    c">Oi</h1>'), h1, rem('c'))).toEqual({ ok: true, text: T('<h1 class="a\n    b">Oi</h1>') });
+    expect(run(T('<h1 class="a   b  c">Oi</h1>'), h1, rem('a'))).toEqual({ ok: true, text: T('<h1 class="b  c">Oi</h1>') });
+    expect(run(T("<h1 class='a b'>Oi</h1>"), h1, rem('b'))).toEqual({ ok: true, text: T("<h1 class='a'>Oi</h1>") });
+  });
+  it('removeClass removes duplicates', () => {
+    expect(run(T('<h1 class="b a a">Oi</h1>'), h1, rem('a'))).toEqual({ ok: true, text: T('<h1 class="b">Oi</h1>') });
+    expect(run(T('<h1 class="a a">Oi</h1>'), h1, rem('a'))).toEqual({ ok: true, text: T('<h1>Oi</h1>') });
+  });
+  it('matches camelCase and kebab-case, keeping the existing spelling', () =>
+    expect(run(T('<BaseButton :my-prop="2">Ok</BaseButton>'), btn, p('myProp', 3))).toEqual({ ok: true, text: T('<BaseButton :my-prop="3">Ok</BaseButton>') }));
+  it('refuses ambiguous or controlled props', () => {
+    expect(run(T('<BaseButton size="2" :size="3">Ok</BaseButton>'), btn, p('size', 1))).toMatchObject({ ok: false, reason: 'unsupported' });
+    expect(run(T('<BaseButton v-model="x">Ok</BaseButton>'), btn, p('modelValue', 'a'))).toMatchObject({ ok: false, reason: 'unsupported' });
+    expect(run(T('<BaseButton v-model:open="x">Ok</BaseButton>'), btn, p('open', true))).toMatchObject({ ok: false, reason: 'unsupported' });
+    expect(run(T('<BaseButton @update:open="f">Ok</BaseButton>'), btn, p('open', true))).toMatchObject({ ok: false, reason: 'unsupported' });
+  });
+  it('rejects invalid prop names', () => expect(run(T('<h1>Oi</h1>'), h1, p('a b"', 'x'))).toMatchObject({ ok: false, reason: 'unsupported' }));
+  it('null on a non-literal binding is refused as dynamic', () =>
+    expect(run(T('<BaseButton :to="route">Ok</BaseButton>'), btn, p('to', null))).toEqual({ ok: false, reason: 'dynamic', detail: 'route' }));
+});

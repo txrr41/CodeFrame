@@ -73,28 +73,49 @@ function setText(ms: MagicString, loc: Located, entry: SourceEntry, text: string
     while (from > floor && /\s/.test(source[from - 1])) from--;
     ms.overwrite(from, t.openEnd, `>${escaped}</${loc.node.tag}>`);
   } else if (t.closeStart === null) return fail('unsupported');
-  else if (t.closeStart === t.openEnd) ms.appendLeft(t.openEnd, escaped);
-  else ms.overwrite(t.openEnd, t.closeStart, escaped);
+  else {
+    const inner = source.slice(t.openEnd, t.closeStart);
+    const lead = /^\s*/.exec(inner)![0].length;
+    const trail = lead === inner.length ? 0 : /\s*$/.exec(inner)![0].length;
+    if (lead === inner.length) ms.appendLeft(t.openEnd, escaped);
+    else ms.overwrite(t.openEnd + lead, t.closeStart - trail, escaped);
+  }
   return null;
 }
 
-function findAttr(node: AstNode, name: string): AstNode | undefined {
-  return (node.props ?? []).find(
-    (p) =>
-      (p.type === ATTRIBUTE && p.name === name) ||
-      (p.type === DIRECTIVE && p.name === 'bind' && p.arg?.content === name && p.arg.isStatic !== false),
-  );
+const camel = (n: string) => n.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+const PROP_RE = /^[A-Za-z_][\w.:-]*$/;
+
+function attrName(p: AstNode): string {
+  return p.type === ATTRIBUTE ? (p.name ?? '') : (p.arg?.content ?? '');
 }
 
 function setProp(ms: MagicString, loc: Located, name: string, value: string | number | boolean | null): EditResult | null {
-  const existing = findAttr(loc.node, name);
+  if (!PROP_RE.test(name)) return fail('unsupported');
+  const key = camel(name);
+  const props = loc.node.props ?? [];
+  const matches = props.filter(
+    (p) =>
+      (p.type === ATTRIBUTE && camel(p.name ?? '') === key) ||
+      (p.type === DIRECTIVE && p.name === 'bind' && p.arg?.isStatic !== false && camel(p.arg?.content ?? '') === key),
+  );
+  if (matches.length > 1) return fail('unsupported');
+  const controlled = props.some((p) => {
+    if (p.type !== DIRECTIVE) return false;
+    if (p.name === 'model') return camel(p.arg?.content ?? 'modelValue') === key;
+    if (p.name === 'on') return /^update:/.test(p.arg?.content ?? '') && camel((p.arg?.content ?? '').slice(7)) === key;
+    return false;
+  });
+  if (controlled) return fail('unsupported');
+  const existing = matches[0];
   if (existing?.type === DIRECTIVE && !isLiteral(existing.exp?.content ?? '')) return fail('dynamic', existing.exp?.content ?? null);
   if (value === null) {
     if (existing) removeAttr(ms, loc, existing);
     return null;
   }
+  const n = existing ? attrName(existing) : name;
   const text =
-    typeof value === 'string' ? `${name}="${escapeAttr(value)}"` : typeof value === 'number' ? `:${name}="${value}"` : value ? name : `:${name}="false"`;
+    typeof value === 'string' ? `${n}="${escapeAttr(value)}"` : typeof value === 'number' ? `:${n}="${value}"` : value ? n : `:${n}="false"`;
   if (existing) ms.overwrite(existing.loc.start.offset, existing.loc.end.offset, text);
   else insertAttr(ms, loc, text);
   return null;
@@ -106,13 +127,33 @@ function editClass(ms: MagicString, loc: Located, className: string, add: boolea
     if (add) insertAttr(ms, loc, `class="${className}"`);
     return;
   }
-  const tokens = (attr.value?.content ?? '').split(/\s+/).filter(Boolean);
+  const raw = attr.loc.source;
+  const q = raw.endsWith("'") ? "'" : raw.endsWith('"') ? '"' : null;
+  const vs = q ? attr.loc.start.offset + raw.indexOf(q) + 1 : -1;
+  const ve = q ? attr.loc.end.offset - 1 : -1;
+  const value = q ? raw.slice(raw.indexOf(q) + 1, raw.length - 1) : (attr.value?.content ?? '');
+  const tokens = value.split(/\s+/).filter(Boolean);
   const has = tokens.includes(className);
-  if (add ? has : !has) return;
-  const next = add ? [...tokens, className] : tokens.filter((c) => c !== className);
-  if (next.length === 0) return removeAttr(ms, loc, attr);
-  const q = attr.loc.source.endsWith("'") ? "'" : '"';
-  ms.overwrite(attr.loc.start.offset, attr.loc.end.offset, `class=${q}${next.join(' ')}${q}`);
+  if (add) {
+    if (has) return;
+    if (!q) ms.overwrite(attr.loc.start.offset, attr.loc.end.offset, `class="${[...tokens, className].join(' ')}"`);
+    else ms.appendLeft(ve, (tokens.length ? ' ' : '') + className);
+    return;
+  }
+  if (!has) return;
+  let next = value;
+  for (;;) {
+    const m = [...next.matchAll(/\S+/g)].find((x) => x[0] === className);
+    if (!m) break;
+    let s = m.index!;
+    let e = s + m[0].length;
+    const after = /^\s*/.exec(next.slice(e))![0].length;
+    if (after > 0) e += after;
+    else s -= /\s*$/.exec(next.slice(0, s))![0].length;
+    next = next.slice(0, s) + next.slice(e);
+  }
+  if (next.trim() === '' || !q) return removeAttr(ms, loc, attr);
+  ms.overwrite(vs, ve, next);
 }
 
 export function applyNodeOp(source: string, entry: SourceEntry, op: Exclude<EditOp, { kind: 'setStyle' }>): EditResult {
