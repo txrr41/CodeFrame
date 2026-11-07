@@ -18,7 +18,7 @@ export function scopeTargets(node: { ownId?: string; useIds: string[] }, entries
   const own = node.ownId ? entries[node.ownId] : undefined;
   const out: ScopeTarget[] = [];
   const use = node.useIds.length ? entries[node.useIds[0]] : undefined;
-  if (use) out.push({ scope: 'instance', id: use.id, file: use.file, usages: countUses(use.tag, entries) });
+  if (use) out.push({ scope: 'instance', id: use.id, file: use.file, usages: 1 });
   if (own) {
     if (use) out.push({ scope: 'component', id: own.id, file: own.file, usages: countUses(use.tag, entries) });
     else {

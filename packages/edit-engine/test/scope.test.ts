@@ -12,7 +12,7 @@ describe('scopeTargets', () => {
   it('component root: instance + component', () => {
     const entries = { root: ent('root', 'src/components/BaseButton.vue', 'button'), ...uses(7, 'BaseButton') };
     expect(scopeTargets({ ownId: 'root', useIds: ['u0'] }, entries)).toEqual([
-      { scope: 'instance', id: 'u0', file: 'src/pages/Home.vue', usages: 7 },
+      { scope: 'instance', id: 'u0', file: 'src/pages/Home.vue', usages: 1 },
       { scope: 'component', id: 'root', file: 'src/components/BaseButton.vue', usages: 7 },
     ]);
   });
@@ -52,7 +52,7 @@ describe('scope subpath purity (R1)', () => {
   });
   it('built scope.js has no heavy imports', () => {
     const url = new URL('../dist/scope.js', import.meta.url);
-    if (!existsSync(url)) return;
+    expect(existsSync(url), 'dist/scope.js missing: run npm run build -w @codeframe/edit-engine').toBe(true);
     const code = readFileSync(url, 'utf8');
     expect(importsOf(code)).toEqual([]);
     expect(code).not.toMatch(bad);
