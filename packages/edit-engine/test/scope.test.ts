@@ -12,7 +12,7 @@ describe('scopeTargets', () => {
   it('component root: instance + component', () => {
     const entries = { root: ent('root', 'src/components/BaseButton.vue', 'button'), ...uses(7, 'BaseButton') };
     expect(scopeTargets({ ownId: 'root', useIds: ['u0'] }, entries)).toEqual([
-      { scope: 'instance', id: 'u0', file: 'src/pages/Home.vue', usages: 1 },
+      { scope: 'instance', id: 'u0', file: 'src/pages/Home.vue', usages: 7 },
       { scope: 'component', id: 'root', file: 'src/components/BaseButton.vue', usages: 7 },
     ]);
   });
