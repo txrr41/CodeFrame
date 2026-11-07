@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startRuntime } from '../src/index.js';
 import { click, setupParent } from './helpers.js';
 
-// startRuntime installs once per window and its listeners live on; the "before hello" tests must run first.
+// each test starts and stops its own runtime.
 let env: ReturnType<typeof setupParent>;
+let stop: () => void;
 const KEY = 'paraaaaa#0';
 const para = () => document.querySelector('p') as HTMLElement;
 const forced = () => para().hasAttribute('data-cf-force-hover');
@@ -13,9 +14,12 @@ beforeEach(() => {
   document.head.innerHTML = '<style>p{color:blue}p:hover{color:red}</style>';
   document.body.innerHTML = '<p data-cf="paraaaaa">hi</p><i data-cf="otheraaa">x</i>';
   env = setupParent();
-  startRuntime({ token: 'tok', version: '1' });
+  stop = startRuntime({ token: 'tok', version: '1' });
 });
-afterEach(() => env.restore());
+afterEach(() => {
+  stop();
+  env.restore();
+});
 
 describe('before hello', () => {
   it('ignores cf:forceState', () => {

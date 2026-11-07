@@ -3,6 +3,7 @@ import { startRuntime } from '../src/index.js';
 import { click, setupParent } from './helpers.js';
 
 let env: ReturnType<typeof setupParent>;
+let stop: () => void;
 const h1 = () => document.querySelector('h1') as HTMLElement;
 const dbl = (el: Element) => el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
@@ -15,15 +16,14 @@ const commits = () => env.parentPost.mock.calls.map((c) => c[0]).filter((m) => m
 beforeEach(() => {
   document.body.innerHTML = '<h1 data-cf="headaaaa">Hello</h1><h2 data-cf="mixedaaa">A <b>bold</b></h2><i data-cf="otheraaa">x</i>';
   env = setupParent();
-  startRuntime({ token: 'tok', version: '1' });
+  stop = startRuntime({ token: 'tok', version: '1' });
   env.hello();
   env.post({ type: 'cf:setMode', mode: 'navigate' });
   env.post({ type: 'cf:setMode', mode: 'edit' });
   env.parentPost.mockClear();
 });
-afterEach(async () => {
-  await new Promise((r) => requestAnimationFrame(r)); // let queued rect frames and tree timers finish while the parent still exists
-  await new Promise((r) => setTimeout(r, 200));
+afterEach(() => {
+  stop();
   env.restore();
 });
 

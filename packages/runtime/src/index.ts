@@ -23,12 +23,14 @@ const TREE_MAX_WAIT_MS = 500;
 
 /**
  * Starts the in-app runtime. Does nothing on the server (SSR), outside an iframe, or twice.
+ * Returns a function that stops everything (listeners, observers, timers) and allows starting again.
  * `version` is the runtime/plugin version injected by the Vite plugin; reserved for the handshake.
  */
-export function startRuntime(opts: { token: string; version: string }): void {
-  if (typeof window === 'undefined') return;
+export function startRuntime(opts: { token: string; version: string }): () => void {
+  const noop = () => {};
+  if (typeof window === 'undefined') return noop;
   const win = window as Window & { [STARTED]?: boolean };
-  if (win.parent === win || win[STARTED]) return;
+  if (win.parent === win || win[STARTED]) return noop;
   win[STARTED] = true;
 
   let picker: Picker | undefined;
@@ -73,10 +75,21 @@ export function startRuntime(opts: { token: string; version: string }): void {
   });
   textEditor = createTextEditor(win, bridge, (el) => picker?.keyOf(el) ?? null);
   picker = createPicker(win, bridge, () => forceState(win.document, null, null), (t) => textEditor!.isEditing(t));
-  createKeyForwarder(win, bridge);
+  const stopKeys = createKeyForwarder(win, bridge);
 
   // `attributeFilter` cannot match the `data-cf-u-*` prefix, so attribute records are filtered here.
-  new MutationObserver((records) => {
+  const treeObserver = new MutationObserver((records) => {
     if (records.some(isRelevantMutation)) scheduleTree();
-  }).observe(win.document.documentElement, { childList: true, subtree: true, attributes: true });
+  });
+  treeObserver.observe(win.document.documentElement, { childList: true, subtree: true, attributes: true });
+
+  return () => {
+    clearTimeout(treeTimer);
+    treeObserver.disconnect();
+    stopKeys();
+    textEditor?.dispose();
+    picker?.dispose();
+    bridge.dispose();
+    win[STARTED] = false;
+  };
 }
