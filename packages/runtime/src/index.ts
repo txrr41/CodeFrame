@@ -1,6 +1,7 @@
 import { createBridge } from './bridge.js';
 import { createKeyForwarder } from './keys.js';
 import { createPicker, type Picker } from './picker.js';
+import { createTextEditor, type TextEditor } from './text-edit.js';
 import { buildTree } from './tree.js';
 import { inspect } from './inspect.js';
 import { forceState } from './force-state.js';
@@ -10,6 +11,7 @@ export { createBridge, type Bridge, type BridgeHandlers } from './bridge.js';
 export { keyOf, readIds } from './ids.js';
 export { createKeyForwarder } from './keys.js';
 export { createPicker, type Picker } from './picker.js';
+export { createTextEditor, type TextEditor } from './text-edit.js';
 export { buildTree } from './tree.js';
 export { inspect } from './inspect.js';
 export { forceState } from './force-state.js';
@@ -30,6 +32,7 @@ export function startRuntime(opts: { token: string; version: string }): void {
   win[STARTED] = true;
 
   let picker: Picker | undefined;
+  let textEditor: TextEditor | undefined;
   let treeTimer: ReturnType<typeof setTimeout> | undefined;
   let pendingSince: number | undefined;
 
@@ -54,6 +57,7 @@ export function startRuntime(opts: { token: string; version: string }): void {
     onClearHover: () => picker?.clearHover(),
     onModeChange: (mode) => {
       if (mode === 'navigate') {
+        textEditor?.cancel();
         picker?.clearHover();
         forceState(win.document, null, null);
       }
@@ -67,7 +71,8 @@ export function startRuntime(opts: { token: string; version: string }): void {
       forceState(win.document, el, state);
     },
   });
-  picker = createPicker(win, bridge, () => forceState(win.document, null, null));
+  textEditor = createTextEditor(win, bridge, (el) => picker?.keyOf(el) ?? null);
+  picker = createPicker(win, bridge, () => forceState(win.document, null, null), (t) => textEditor!.isEditing(t));
   createKeyForwarder(win, bridge);
 
   // `attributeFilter` cannot match the `data-cf-u-*` prefix, so attribute records are filtered here.

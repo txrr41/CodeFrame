@@ -7,6 +7,8 @@ export type Picker = {
   clearHover(): void;
   /** Element for a key of the current document, or null. */
   elementByKey(key: string): Element | null;
+  /** Key of an element of the current document, or null. */
+  keyOf(el: Element): string | null;
   /** Re-sends rects for the selected and hovered elements (one per frame). */
   scheduleRects(): void;
   dispose(): void;
@@ -27,7 +29,13 @@ function rectOf(el: Element): Rect | null {
   return { x: r.x, y: r.y, width: r.width, height: r.height };
 }
 
-export function createPicker(win: Window, bridge: Bridge, onSelectionChange?: () => void): Picker {
+export function createPicker(
+  win: Window,
+  bridge: Bridge,
+  onSelectionChange?: () => void,
+  /** True when the event target is inside an element being edited in place: the app keeps the event. */
+  isEditing?: (target: EventTarget | null) => boolean,
+): Picker {
   const doc = win.document;
   let hovered: Tracked | null = null;
   let selected: Tracked | null = null;
@@ -86,7 +94,7 @@ export function createPicker(win: Window, bridge: Bridge, onSelectionChange?: ()
   };
 
   const onClick = (e: Event) => {
-    if (!active()) return;
+    if (!active() || isEditing?.(e.target)) return;
     swallow(e);
     selected = track(taggedFrom(e.target));
     sendRect(selected);
@@ -96,7 +104,7 @@ export function createPicker(win: Window, bridge: Bridge, onSelectionChange?: ()
 
   // Other activations that would act on the app instead of selecting.
   const onBlocked = (e: Event) => {
-    if (active()) swallow(e);
+    if (active() && !isEditing?.(e.target)) swallow(e);
   };
 
   const flushRects = () => {
@@ -136,6 +144,7 @@ export function createPicker(win: Window, bridge: Bridge, onSelectionChange?: ()
       sendRect(selected);
       onSelectionChange?.();
     },
+    keyOf: (el) => getKeys().get(el) ?? null,
     elementByKey: (key) => [...getKeys()].find(([, k]) => k === key)?.[0] ?? null,
     clearHover() {
       setHover(null);
