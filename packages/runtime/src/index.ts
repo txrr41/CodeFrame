@@ -2,6 +2,8 @@ import { createBridge } from './bridge.js';
 import { createKeyForwarder } from './keys.js';
 import { createPicker, type Picker } from './picker.js';
 import { buildTree } from './tree.js';
+import { inspect } from './inspect.js';
+import { forceState } from './force-state.js';
 import { isRelevantMutation } from './ids.js';
 
 export { createBridge, type Bridge, type BridgeHandlers } from './bridge.js';
@@ -9,6 +11,8 @@ export { keyOf, readIds } from './ids.js';
 export { createKeyForwarder } from './keys.js';
 export { createPicker, type Picker } from './picker.js';
 export { buildTree } from './tree.js';
+export { inspect } from './inspect.js';
+export { forceState } from './force-state.js';
 export type { Mode } from '@codeframe/core';
 
 const STARTED = Symbol.for('codeframe.runtime.started');
@@ -49,10 +53,21 @@ export function startRuntime(opts: { token: string; version: string }): void {
     onSelectByKey: (key) => picker?.selectByKey(key),
     onClearHover: () => picker?.clearHover(),
     onModeChange: (mode) => {
-      if (mode === 'navigate') picker?.clearHover();
+      if (mode === 'navigate') {
+        picker?.clearHover();
+        forceState(win.document, null, null);
+      }
+    },
+    onInspect: (key) => {
+      const el = picker?.elementByKey(key);
+      if (el) bridge.send({ type: 'cf:inspected', key, data: inspect(el) });
+    },
+    onForceState: (key, state) => {
+      const el = key === null ? null : (picker?.elementByKey(key) ?? null);
+      forceState(win.document, el, state);
     },
   });
-  picker = createPicker(win, bridge);
+  picker = createPicker(win, bridge, () => forceState(win.document, null, null));
   createKeyForwarder(win, bridge);
 
   // `attributeFilter` cannot match the `data-cf-u-*` prefix, so attribute records are filtered here.

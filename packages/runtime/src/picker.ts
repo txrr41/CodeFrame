@@ -5,6 +5,8 @@ import { computeKeys, isRelevantMutation, primaryId, readIds } from './ids.js';
 export type Picker = {
   selectByKey(key: string | null): void;
   clearHover(): void;
+  /** Element for a key of the current document, or null. */
+  elementByKey(key: string): Element | null;
   /** Re-sends rects for the selected and hovered elements (one per frame). */
   scheduleRects(): void;
   dispose(): void;
@@ -25,7 +27,7 @@ function rectOf(el: Element): Rect | null {
   return { x: r.x, y: r.y, width: r.width, height: r.height };
 }
 
-export function createPicker(win: Window, bridge: Bridge): Picker {
+export function createPicker(win: Window, bridge: Bridge, onSelectionChange?: () => void): Picker {
   const doc = win.document;
   let hovered: Tracked | null = null;
   let selected: Tracked | null = null;
@@ -88,6 +90,7 @@ export function createPicker(win: Window, bridge: Bridge): Picker {
     swallow(e);
     selected = track(taggedFrom(e.target));
     sendRect(selected);
+    onSelectionChange?.();
     bridge.send({ type: 'cf:select', node: selected ? toRef(selected) : null });
   };
 
@@ -131,7 +134,9 @@ export function createPicker(win: Window, bridge: Bridge): Picker {
       const el = key === null ? null : ([...getKeys()].find(([, k]) => k === key)?.[0] ?? null);
       selected = track(el);
       sendRect(selected);
+      onSelectionChange?.();
     },
+    elementByKey: (key) => [...getKeys()].find(([, k]) => k === key)?.[0] ?? null,
     clearHover() {
       setHover(null);
     },

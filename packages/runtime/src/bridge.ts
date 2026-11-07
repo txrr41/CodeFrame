@@ -1,10 +1,12 @@
-import type { HostToRuntime, Mode, RuntimeToHost } from '@codeframe/core';
+import type { HostToRuntime, Mode, PseudoState, RuntimeToHost } from '@codeframe/core';
 
 export type BridgeHandlers = {
   onReady?: () => void;
   onSelectByKey?: (key: string | null) => void;
   onClearHover?: () => void;
   onModeChange?: (mode: Mode) => void;
+  onInspect?: (key: string) => void;
+  onForceState?: (key: string | null, state: PseudoState | null) => void;
 };
 
 export type Bridge = {
@@ -29,6 +31,15 @@ function parseHostMessage(data: unknown): HostToRuntime | null {
       return m.key === null || typeof m.key === 'string' ? { type: 'cf:selectByKey', key: m.key } : null;
     case 'cf:clearHover':
       return { type: 'cf:clearHover' };
+    case 'cf:inspect':
+      return typeof m.key === 'string' ? { type: 'cf:inspect', key: m.key } : null;
+    case 'cf:forceState': {
+      if (m.key !== null && typeof m.key !== 'string') return null;
+      if (m.state === null) return { type: 'cf:forceState', key: m.key, state: null };
+      return m.state === 'hover' || m.state === 'focus' || m.state === 'active'
+        ? { type: 'cf:forceState', key: m.key, state: m.state }
+        : null;
+    }
     default:
       return null;
   }
@@ -76,6 +87,12 @@ export function createBridge(win: Window, token: string, handlers: BridgeHandler
         break;
       case 'cf:clearHover':
         handlers.onClearHover?.();
+        break;
+      case 'cf:inspect':
+        handlers.onInspect?.(msg.key);
+        break;
+      case 'cf:forceState':
+        handlers.onForceState?.(msg.key, msg.state);
         break;
     }
   };
