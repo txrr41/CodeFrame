@@ -23,6 +23,11 @@ it('does not let frequent attribute changes starve cf:tree, and ignores unrelate
     await vi.advanceTimersByTimeAsync(100);
   }
   expect(trees()).toBeGreaterThanOrEqual(3); // max wait 500 ms over 1200 ms
+
+  const before = trees();
+  d.setAttribute('data-cf-u-useaaaa', ''); // a component use site appearing also changes the tree
+  await vi.advanceTimersByTimeAsync(200);
+  expect(trees()).toBe(before + 1);
   env.restore();
   vi.useRealTimers();
 });

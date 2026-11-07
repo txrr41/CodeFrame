@@ -1,69 +1,75 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { keyOf, readIds } from '../src/ids.js';
+import { isIdAttribute, keyOf, readIds } from '../src/ids.js';
+
+// The behaviour with real Vue fall-through is covered in vue-real.test.ts; these are the DOM rules.
 
 beforeEach(() => {
   document.body.innerHTML = '';
 });
 
+const el = (html: string) => {
+  document.body.innerHTML = html;
+  return document.body.firstElementChild!;
+};
+
 describe('readIds', () => {
-  it('resolves use-site id when attrs do not fall through', () => {
-    const el = document.createElement('div');
-    Object.assign(el, {
-      __vnode: { props: { 'data-cf': 'own0001' } },
-      __vueParentComponent: { subTree: { el }, vnode: { props: { 'data-cf': 'use0001' } }, parent: null },
-    });
-    expect(readIds(el)).toEqual({ ownId: 'own0001', useIds: ['use0001'] });
+  it('reads the own id from data-cf', () => {
+    expect(readIds(el('<div data-cf="own0001"></div>'))).toEqual({ ownId: 'own0001', useIds: [] });
   });
 
-  it('orders use ids from outermost to innermost', () => {
-    const el = document.createElement('div');
-    const outer = { subTree: { el }, vnode: { props: { 'data-cf': 'outer01' } }, parent: null };
-    const inner = { subTree: { el }, vnode: { props: { 'data-cf': 'inner01' } }, parent: outer };
-    Object.assign(el, { __vnode: { props: {} }, __vueParentComponent: inner });
-    expect(readIds(el)).toEqual({ ownId: undefined, useIds: ['outer01', 'inner01'] });
+  it('without Vue internals, orders use ids by reversed attribute order (outermost first)', () => {
+    // Vue merges fall-through attributes after the root's own: the innermost use comes first.
+    const e = el('<div data-cf="own0001" data-cf-u-inner01 data-cf-u-outer01></div>');
+    expect(readIds(e)).toEqual({ ownId: 'own0001', useIds: ['outer01', 'inner01'] });
+  });
+
+  it('with Vue internals, orders use ids by the instance chain, outermost first', () => {
+    const e = el('<div data-cf="own0001" data-cf-u-outer01 data-cf-u-inner01></div>');
+    const outer = { subTree: { el: e }, vnode: { props: { 'data-cf-u-outer01': '' } }, parent: null };
+    const inner = { subTree: { el: e }, vnode: { props: { 'data-cf-u-inner01': '', 'data-cf-u-outer01': '' } }, parent: outer };
+    Object.assign(e, { __vueParentComponent: inner });
+    expect(readIds(e)).toEqual({ ownId: 'own0001', useIds: ['outer01', 'inner01'] });
   });
 
   it('stops climbing when the component root is another element', () => {
-    const el = document.createElement('div');
+    const e = el('<div data-cf-u-use0001></div>');
     const other = document.createElement('div');
-    Object.assign(el, {
-      __vueParentComponent: { subTree: { el: other }, vnode: { props: { 'data-cf': 'use0001' } }, parent: null },
-    });
-    expect(readIds(el).useIds).toEqual([]);
+    Object.assign(e, { __vueParentComponent: { subTree: { el: other }, vnode: { props: { 'data-cf-u-zzzzzzz': '' } }, parent: null } });
+    expect(readIds(e).useIds).toEqual(['use0001']);
   });
 
-  it('falls back to the attribute without vue internals', () => {
-    const el = document.createElement('div');
-    el.setAttribute('data-cf', 'attr001');
-    expect(readIds(el)).toEqual({ ownId: 'attr001', useIds: [] });
+  it('ignores use ids in vnode props that are not on the element', () => {
+    const e = el('<div data-cf-u-use0001></div>');
+    Object.assign(e, { __vueParentComponent: { subTree: { el: e }, vnode: { props: { 'data-cf-u-gone001': '', 'data-cf-u-use0001': '' } }, parent: null } });
+    expect(readIds(e)).toEqual({ ownId: undefined, useIds: ['use0001'] });
   });
 
-  it('does not trust the attribute on a component root', () => {
-    const el = document.createElement('div');
-    el.setAttribute('data-cf', 'use0001');
-    Object.assign(el, {
-      __vnode: { props: {} },
-      __vueParentComponent: { subTree: { el }, vnode: { props: { 'data-cf': 'use0001' } }, parent: null },
-    });
-    expect(readIds(el).ownId).toBeUndefined();
+  it('puts ids forwarded outside the root chain ($attrs) before the chain ones', () => {
+    const e = el('<input data-cf="own0001" data-cf-u-fwd0001 data-cf-u-root001>');
+    Object.assign(e, { __vueParentComponent: { subTree: { el: e }, vnode: { props: { 'data-cf-u-root001': '' } }, parent: null } });
+    expect(readIds(e).useIds).toEqual(['fwd0001', 'root001']);
+  });
+});
+
+describe('isIdAttribute', () => {
+  it('matches data-cf and data-cf-u-*, nothing else', () => {
+    expect(isIdAttribute('data-cf')).toBe(true);
+    expect(isIdAttribute('data-cf-u-abc1234')).toBe(true);
+    expect(isIdAttribute('data-cfx')).toBe(false);
+    expect(isIdAttribute('class')).toBe(false);
+    expect(isIdAttribute(null)).toBe(false);
   });
 });
 
 describe('keyOf', () => {
   it('keys repeated ids by order', () => {
-    document.body.innerHTML =
-      '<ul><li data-cf="aaaaaaa"></li><li data-cf="aaaaaaa"></li><li data-cf="aaaaaaa"></li></ul>';
+    document.body.innerHTML = '<ul><li data-cf="aaaaaaa"></li><li data-cf="aaaaaaa"></li><li data-cf="aaaaaaa"></li></ul>';
     const lis = [...document.querySelectorAll('li')];
     expect(lis.map(keyOf)).toEqual(['aaaaaaa#0', 'aaaaaaa#1', 'aaaaaaa#2']);
   });
 
-  it('uses the first use id when there is no own id', () => {
-    const el = document.createElement('div');
-    document.body.append(el);
-    Object.assign(el, {
-      __vnode: { props: {} },
-      __vueParentComponent: { subTree: { el }, vnode: { props: { 'data-cf': 'use0001' } }, parent: null },
-    });
-    expect(keyOf(el)).toBe('use0001#0');
+  it('uses the outermost use id when there is no own id', () => {
+    const e = el('<div data-cf-u-inner01 data-cf-u-outer01></div>');
+    expect(keyOf(e)).toBe('outer01#0');
   });
 });

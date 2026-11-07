@@ -1,4 +1,7 @@
-const ATTR = 'data-cf';
+/** Id of an element (written by the Vue adapter): `data-cf="<id>"`. */
+const OWN_ATTR = 'data-cf';
+/** Component use site (valueless, falls through to the component's root element): `data-cf-u-<id>`. */
+const USE_PREFIX = 'data-cf-u-';
 
 type VueProps = Record<string, unknown> | null | undefined;
 type VueInstance = {
@@ -7,37 +10,52 @@ type VueInstance = {
   parent?: VueInstance | null;
 };
 /** Vue dev-build internals; absent in production builds, so everything is optional. */
-type VueElement = Element & { __vnode?: { props?: VueProps } | null; __vueParentComponent?: VueInstance | null };
+type VueElement = Element & { __vueParentComponent?: VueInstance | null };
 
-function idFrom(props: VueProps): string | undefined {
-  const v = props?.[ATTR];
-  return typeof v === 'string' && v ? v : undefined;
+/** True for attributes that carry Codeframe ids (used to filter DOM mutations). */
+export function isIdAttribute(name: string | null): boolean {
+  return name === OWN_ATTR || (name !== null && name.startsWith(USE_PREFIX));
+}
+
+/** Node added/removed, or an id attribute changed. */
+export function isRelevantMutation(r: MutationRecord): boolean {
+  return r.type === 'childList' || (r.type === 'attributes' && isIdAttribute(r.attributeName));
+}
+
+function useIdsInProps(props: VueProps): string[] {
+  return props ? Object.keys(props).filter((k) => k.startsWith(USE_PREFIX)).map((k) => k.slice(USE_PREFIX.length)) : [];
 }
 
 export type ElementIds = { ownId?: string; useIds: string[] };
 
+/**
+ * `ownId`: the element's own `data-cf`. `useIds`: every component use site whose instance is rooted
+ * at this element, outermost first (the `data-cf-u-*` attributes that fell through to it).
+ */
 export function readIds(el: Element): ElementIds {
-  const v = el as VueElement;
+  const ownId = el.getAttribute(OWN_ATTR) || undefined;
+  const attrs: string[] = [];
+  for (const a of el.attributes) if (a.name.startsWith(USE_PREFIX) && a.name.length > USE_PREFIX.length) attrs.push(a.name.slice(USE_PREFIX.length));
+  if (attrs.length === 0) return { ownId, useIds: [] };
 
-  // Component instances whose root element is `el`, innermost first.
-  const useIds: string[] = [];
-  let isComponentRoot = false;
-  for (let inst = v.__vueParentComponent; inst && inst.subTree?.el === el; inst = inst.parent) {
-    isComponentRoot = true;
-    const id = idFrom(inst.vnode?.props);
-    if (id) useIds.unshift(id);
+  // With Vue dev internals: the instances rooted at `el`, innermost first. Each instance's vnode holds
+  // its own use site plus whatever fell through from further out, so walking from the outermost one
+  // and keeping only new ids gives outermost -> innermost.
+  const chain: VueInstance[] = [];
+  for (let inst = (el as VueElement).__vueParentComponent; inst && inst.subTree?.el === el; inst = inst.parent) chain.push(inst);
+  const ordered: string[] = [];
+  for (let i = chain.length - 1; i >= 0; i--) {
+    for (const id of useIdsInProps(chain[i]!.vnode?.props)) if (attrs.includes(id) && !ordered.includes(id)) ordered.push(id);
   }
 
-  // The vnode holds the element's own id even when a parent's fallthrough attribute
-  // overwrote the DOM attribute. Without it, the attribute is only trustworthy when
-  // the element is not a component root.
-  let ownId: string | undefined;
-  if (v.__vnode) ownId = idFrom(v.__vnode.props);
-  if (ownId === undefined && !isComponentRoot) ownId = el.getAttribute(ATTR) || undefined;
-
-  return { ownId, useIds };
+  // Without internals (production) or for ids the chain did not explain (e.g. forwarded with
+  // `v-bind="$attrs"`): Vue merges fall-through attributes after the root's own, so outer use sites
+  // come later in attribute order; reversed, that is outermost first.
+  const rest = attrs.filter((id) => !ordered.includes(id)).reverse();
+  return { ownId, useIds: [...rest, ...ordered] };
 }
 
+/** The element's own id, else the outermost component use. Same rule as the webview. */
 export function primaryId(ids: ElementIds): string | undefined {
   return ids.ownId ?? ids.useIds[0];
 }

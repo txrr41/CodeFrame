@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import type { NodeRef, SourceEntry } from '@codeframe/core';
 import { t } from '../i18n';
+import { primaryId } from '../ids';
 
 const props = withDefaults(defineProps<{ node: NodeRef | null; entries: Record<string, SourceEntry>; loading: boolean; error?: boolean }>(), { error: false });
 const emit = defineEmits<{ viewCode: [id: string] }>();
@@ -10,13 +11,15 @@ const viewButton = ref<HTMLButtonElement | null>(null);
 /** The button is disabled (and blurred by the browser) while loading, so the opener cannot rely on activeElement. */
 defineExpose({ focusViewCode: () => viewButton.value?.focus() });
 
-/** Same rule as the runtime: the element's own id, else the outermost component use. */
-const primaryId = computed(() => props.node?.ownId ?? props.node?.useIds[0] ?? null);
-const entry = computed(() => (primaryId.value ? props.entries[primaryId.value] : undefined));
+const shownId = computed(() => primaryId(props.node));
+const entry = computed(() => (shownId.value ? props.entries[shownId.value] : undefined));
 
-/** Component instances rooted at this element, when the element itself has its own id. */
+/** Component use sites rooted at this element (outermost first), other than the one already shown. */
 const uses = computed(() =>
-  props.node?.ownId === undefined ? [] : props.node.useIds.map((id) => props.entries[id]).filter((e): e is SourceEntry => !!e),
+  [...new Set(props.node?.useIds ?? [])]
+    .filter((id) => id !== shownId.value)
+    .map((id) => props.entries[id])
+    .filter((e): e is SourceEntry => !!e),
 );
 
 const flags = computed(() => {

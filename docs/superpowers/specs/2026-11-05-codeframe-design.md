@@ -148,7 +148,7 @@ O canvas mostra "O sistema não está rodando · Rode o projeto para ver e edita
 Sem o plugin, o Codeframe oferece "Instalar o plugin". Ele adiciona a dependência e edita o `vite.config.*` pela árvore sintática, mostrando o diff antes, como qualquer outra edição.
 
 ### 6.5 Mapa tela → código
-O plugin transforma cada template `.vue` e adiciona `data-cf="<id curto>"` em cada elemento e componente. O mapa `id → { arquivo, linha, coluna, tipo, componente pai, dentro de v-for/v-if/slot }` fica no plugin e é servido em `/__codeframe/map`. **Caminhos não vão para o DOM.** Para componentes, o runtime liga a instância ao `data-cf` do ponto de uso, para distinguir "o `BaseButton` usado no `HeroSection.vue:19`" de "o arquivo `BaseButton.vue`".
+O plugin transforma cada template `.vue` e adiciona `data-cf="<id curto>"` em cada elemento e `data-cf-u-<id curto>` (sem valor) em cada ponto de uso de componente; esse atributo atravessa o fall-through até o elemento raiz do componente sem sobrescrever o `data-cf` dele nem o de outros pontos de uso. O mapa `id → { arquivo, linha, coluna, tipo, componente pai, dentro de v-for/v-if/slot }` fica no plugin e é servido em `/__codeframe/map`. **Caminhos não vão para o DOM.** Para componentes, o runtime liga a instância ao `data-cf-u-*` do ponto de uso (do mais externo ao mais interno), para distinguir "o `BaseButton` usado no `HeroSection.vue:19`" de "o arquivo `BaseButton.vue`".
 
 ## 7. Edição visual
 

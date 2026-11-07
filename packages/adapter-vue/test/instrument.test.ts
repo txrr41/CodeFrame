@@ -12,6 +12,10 @@ describe('instrumentSfc', () => {
     expect(out.entries[2]).toMatchObject({ inIf: true, inSlot: false });
     expect(out.code).toContain(`<div data-cf="${out.entries[0].id}" class="a">`);
   });
+  it('marks component use sites with a valueless data-cf-u-<id> attribute', () => {
+    expect(out.code).toContain(`<BaseButton data-cf-u-${out.entries[1].id} v-for=`);
+    expect(out.code).not.toContain(`<BaseButton data-cf=`);
+  });
   it('skips template and slot tags', () => expect(out.code).toMatch(/<template v-if="x">/));
   it('is idempotent', () => expect(instrumentSfc(out.code, '/p/src/App.vue', '/p')!.code).toBe(out.code));
   it('returns null for pug and script-only files', () => {

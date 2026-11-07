@@ -1,6 +1,7 @@
 import { createBridge } from './bridge.js';
 import { createPicker, type Picker } from './picker.js';
 import { buildTree } from './tree.js';
+import { isRelevantMutation } from './ids.js';
 
 export { createBridge, type Bridge, type BridgeHandlers } from './bridge.js';
 export { keyOf, readIds } from './ids.js';
@@ -51,10 +52,8 @@ export function startRuntime(opts: { token: string; version: string }): void {
   });
   picker = createPicker(win, bridge);
 
-  new MutationObserver(scheduleTree).observe(win.document.documentElement, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['data-cf'],
-  });
+  // `attributeFilter` cannot match the `data-cf-u-*` prefix, so attribute records are filtered here.
+  new MutationObserver((records) => {
+    if (records.some(isRelevantMutation)) scheduleTree();
+  }).observe(win.document.documentElement, { childList: true, subtree: true, attributes: true });
 }

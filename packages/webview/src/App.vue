@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Mode, NodeRef, RuntimeInfo, SourceEntry, StatusItem, TreeNode } from '@codeframe/core';
 import { useBridge } from './bridge';
+import { primaryId } from './ids';
 import { setLocale, t } from './i18n';
 import CanvasView from './components/CanvasView.vue';
 import CodePeek from './components/CodePeek.vue';
@@ -64,8 +65,7 @@ function toRef(n: TreeNode): NodeRef {
 }
 
 const selectedLabel = computed(() => {
-  const n = selected.value;
-  const id = n ? (n.useIds[0] ?? n.ownId) : undefined;
+  const id = primaryId(selected.value);
   return (id && entries.value[id]?.tag) || '';
 });
 

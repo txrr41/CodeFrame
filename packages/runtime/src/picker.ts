@@ -1,6 +1,6 @@
 import type { NodeRef, Rect } from '@codeframe/core';
 import type { Bridge } from './bridge.js';
-import { computeKeys, primaryId, readIds } from './ids.js';
+import { computeKeys, isRelevantMutation, primaryId, readIds } from './ids.js';
 
 export type Picker = {
   selectByKey(key: string | null): void;
@@ -110,11 +110,12 @@ export function createPicker(win: Window, bridge: Bridge): Picker {
     frame = win.requestAnimationFrame(flushRects);
   };
 
-  const observer = new MutationObserver(() => {
+  const observer = new MutationObserver((records) => {
+    if (!records.some(isRelevantMutation)) return;
     keys = null;
     scheduleRects();
   });
-  observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-cf'] });
+  observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true });
 
   const opts = { capture: true } as const;
   const blocked = ['submit', 'auxclick', 'mousedown', 'pointerdown'] as const;
