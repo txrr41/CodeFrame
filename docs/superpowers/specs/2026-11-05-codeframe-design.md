@@ -228,7 +228,7 @@ Clicar num elemento **nunca** abre o código. A seleção mostra:
 2. **Dentro de uma tela existente:** desenha numa área da tela (ex.: um card com avatar que ainda não existe).
 
 ### 9.2 Ferramentas de desenho
-Frame, retângulo, elipse, linha, texto, espaço reservado de imagem e ícone. Cada forma tem um **rótulo** livre ("card", "avatar", "botão enviar"), e o frame inteiro tem uma descrição opcional. Formas podem ser aninhadas. O Codeframe infere um layout (linha, coluna, grid) pela posição, e o usuário pode corrigir. O rascunho fica em `.codeframe/sketches/<id>.json`.
+Frame, retângulo, elipse, linha, seta, texto, espaço reservado de imagem e ícone, mais **desenho livre (lápis)** e **borracha** **(decidido)**. A borracha apaga traços do lápis e formas inteiras ao passar por cima. Também há selecionar/mover/redimensionar formas, cor e espessura do traço, e desfazer/refazer do desenho. Um traço livre pode receber rótulo como qualquer forma (ex.: um rabisco marcado "gráfico de vendas"); a IA recebe o traço como contorno aproximado (caixa + pontos simplificados) e a imagem do desenho. Cada forma tem um **rótulo** livre ("card", "avatar", "botão enviar"), e o frame inteiro tem uma descrição opcional. Formas podem ser aninhadas. O Codeframe infere um layout (linha, coluna, grid) pela posição, e o usuário pode corrigir. O rascunho fica em `.codeframe/sketches/<id>.json`.
 
 ### 9.3 O pedido para a IA
 O Codeframe monta um pedido único, igual para todos os provedores:
