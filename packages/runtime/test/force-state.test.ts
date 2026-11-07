@@ -40,3 +40,56 @@ it('switching state replaces the previous mark', () => {
   expect(el.hasAttribute('data-cf-force-active')).toBe(true);
   expect(document.querySelectorAll('style[data-cf-force]')).toHaveLength(1);
 });
+
+const css = () => document.querySelector('style[data-cf-force]')!.textContent!;
+const addSheet = (text: string) => {
+  const s = document.createElement('style');
+  s.textContent = text;
+  document.head.append(s);
+};
+
+it(':is(.x:hover, .z) does not break the rules generated after it', () => {
+  document.head.innerHTML = '';
+  addSheet('.x{color:blue}:is(.x:hover, .z) .c{color:green}.x:hover{color:red}');
+  forceState(document, el, 'hover');
+  expect(css()).toContain(':is(.x[data-cf-force-hover], .z) .c');
+  expect(getComputedStyle(el).color).toBe('rgb(255, 0, 0)');
+});
+
+it(':where(.a, .b):hover keeps the group intact', () => {
+  document.head.innerHTML = '';
+  addSheet(':where(.a, .b):hover{color:red}');
+  forceState(document, el, 'hover');
+  expect(css()).toContain(':where(.a, .b)[data-cf-force-hover]');
+});
+
+it('does not touch an escaped \:hover class name', () => {
+  document.head.innerHTML = '';
+  addSheet(String.raw`.hover\:red\:hover{color:red}`);
+  forceState(document, el, 'hover');
+  expect(css().trim()).toBe('');
+});
+
+it('descends into @layer blocks', () => {
+  document.head.innerHTML = '';
+  addSheet('@layer base { .x:hover{color:red} }');
+  forceState(document, el, 'hover');
+  expect(css()).toContain('[data-cf-force-hover]');
+  expect(getComputedStyle(el).color).toBe('rgb(255, 0, 0)');
+});
+
+it('resolves nested &:hover against the parent selector', () => {
+  document.head.innerHTML = '';
+  addSheet('.x { color: blue; &:hover { color: red } }');
+  forceState(document, el, 'hover');
+  expect(css()).toContain('.x[data-cf-force-hover]');
+  expect(getComputedStyle(el).color).toBe('rgb(255, 0, 0)');
+});
+
+it('re-emits @container rules as @container', () => {
+  document.head.innerHTML = '';
+  addSheet('@container (min-width: 1px) { .x:hover{color:red} }');
+  forceState(document, el, 'hover');
+  expect(css()).toContain('@container (min-width: 1px)');
+  expect(css()).not.toContain('@supports');
+});

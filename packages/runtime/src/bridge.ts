@@ -92,7 +92,8 @@ export function createBridge(win: Window, token: string, handlers: BridgeHandler
         handlers.onInspect?.(msg.key);
         break;
       case 'cf:forceState':
-        handlers.onForceState?.(msg.key, msg.state);
+        // Only meaningful while editing; navigating must not leave the app in a forced state.
+        if (mode === 'edit') handlers.onForceState?.(msg.key, msg.state);
         break;
     }
   };

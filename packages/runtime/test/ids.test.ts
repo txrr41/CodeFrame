@@ -73,3 +73,14 @@ describe('keyOf', () => {
     expect(keyOf(e)).toBe('outer01#0');
   });
 });
+
+import { isRelevantMutation as _isRel } from '../src/ids.js';
+it('ignores the generated <style data-cf-force> insert/remove', () => {
+  const s = document.createElement('style');
+  s.setAttribute('data-cf-force', '');
+  const rec = (added: Node[], removed: Node[]) =>
+    ({ type: 'childList', addedNodes: added, removedNodes: removed }) as unknown as MutationRecord;
+  expect(_isRel(rec([s], []))).toBe(false);
+  expect(_isRel(rec([], [s]))).toBe(false);
+  expect(_isRel(rec([document.createElement('div'), s], []))).toBe(true);
+});

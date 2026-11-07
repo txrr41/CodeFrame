@@ -7,24 +7,60 @@ function mark(state: PseudoState) {
   return `data-cf-force-${state}`;
 }
 
-type AnyRule = CSSRule & { selectorText?: string; cssRules?: CSSRuleList; media?: MediaList; conditionText?: string };
+type AnyRule = CSSRule & { selectorText?: string; cssRules?: CSSRuleList };
 
-function convert(rules: CSSRuleList, state: PseudoState): string {
-  const has = new RegExp(`:${state}(?![\\w-])`);
-  const all = new RegExp(`:${state}(?![\\w-])`, 'g');
+/** Splits a selector list on top-level commas (not inside (), [] or quotes; honors backslash escapes). */
+function splitSelectors(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '\\') i++;
+    else if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ',' && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+/** Resolves a nested selector against its parent (`&` is the parent; no `&` means a descendant). */
+function resolveNested(parent: string, child: string): string {
+  const parents = splitSelectors(parent);
+  const ref = parents.length > 1 ? `:is(${parent})` : parent;
+  return splitSelectors(child)
+    .map((c) => (c.includes('&') ? c.replace(/&/g, ref) : `${ref} ${c}`))
+    .join(', ');
+}
+
+function convert(rules: CSSRuleList, state: PseudoState, parent?: string): string {
+  const has = new RegExp(`(?<!\\\\):${state}(?![\\w-])`);
+  const all = new RegExp(`(?<!\\\\):${state}(?![\\w-])`, 'g');
   let out = '';
   for (const rule of Array.from(rules)) {
     const r = rule as AnyRule;
     if (r.selectorText !== undefined) {
-      const sels = r.selectorText.split(',').filter((s) => has.test(s));
-      if (sels.length === 0) continue;
-      const replaced = sels.map((s) => s.trim().replace(all, `[${mark(state)}]`)).join(', ');
-      out += `${replaced} { ${(r as CSSStyleRule).style.cssText} }\n`;
+      const selector = parent === undefined ? r.selectorText : resolveNested(parent, r.selectorText);
+      const sels = splitSelectors(selector).filter((s) => has.test(s));
+      if (sels.length > 0) {
+        const replaced = sels.map((s) => s.replace(all, `[${mark(state)}]`)).join(', ');
+        out += `${replaced} { ${(r as CSSStyleRule).style.cssText} }\n`;
+      }
+      // Nested CSS: rules inside a style rule.
+      if (r.cssRules && r.cssRules.length > 0) out += convert(r.cssRules, state, selector);
     } else if (r.cssRules) {
-      const inner = convert(r.cssRules, state);
-      if (!inner) continue;
-      if (r.media) out += `@media ${r.media.mediaText} {\n${inner}}\n`;
-      else if (r.conditionText !== undefined) out += `@supports ${r.conditionText} {\n${inner}}\n`;
+      // Grouping at-rule (@media, @supports, @layer, @container...): keep its own prelude.
+      const inner = convert(r.cssRules, state, parent);
+      const head = r.cssText.slice(0, r.cssText.indexOf('{')).trim();
+      if (inner && head) out += `${head} {\n${inner}}\n`;
     }
   }
   return out;
