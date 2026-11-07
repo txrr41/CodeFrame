@@ -30,6 +30,10 @@
   --cf-shadow: var(--vscode-widget-shadow, color-mix(in srgb, black 36%, transparent));
   --cf-backdrop: var(--cf-shadow);
   --cf-contrast-border: var(--vscode-contrastBorder, transparent);
+  --cf-input-bg: var(--vscode-input-background, #3c3c3c);
+  --cf-input-fg: var(--vscode-input-foreground, #cccccc);
+  --cf-input-border: var(--vscode-input-border, var(--vscode-panel-border, #3c3c3c));
+  --cf-input-placeholder: var(--vscode-input-placeholderForeground, #a6a6a6);
 
   --cf-ok: var(--vscode-testing-iconPassed, #73c991);
   --cf-warn: var(--vscode-editorWarning-foreground, #cca700);
@@ -182,6 +186,101 @@ button {
 .cf-panel__empty {
   margin: 0;
   padding: 8px 12px;
+  color: var(--cf-muted);
+}
+
+/* Property fields: dense 28 px inputs that follow the VS Code input colors. */
+.cf-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.cf-field__input {
+  width: 100%;
+  min-width: 0;
+  height: var(--cf-control-h);
+  padding: 0 6px;
+  border: 1px solid var(--cf-input-border);
+  border-radius: var(--cf-radius);
+  background: var(--cf-input-bg);
+  color: var(--cf-input-fg);
+  font-size: 12px;
+}
+
+.cf-field__input::placeholder {
+  color: var(--cf-input-placeholder);
+}
+
+.cf-field__input:focus-visible {
+  outline: 1px solid var(--cf-focus);
+  outline-offset: -1px;
+  border-color: var(--cf-focus);
+}
+
+.cf-field__input:disabled {
+  opacity: 0.6;
+}
+
+.cf-field__select {
+  padding-right: 2px;
+  cursor: pointer;
+}
+
+.cf-field__text {
+  flex: 1;
+}
+
+/* Short label (W, H…) inside the field, like design tools. */
+.cf-field--short .cf-field__input {
+  padding-left: 30px;
+}
+
+.cf-field__short {
+  position: absolute;
+  left: 6px;
+  max-width: 22px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--cf-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Label + control on one line. */
+.cf-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-row__label {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--cf-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+.cf-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--cf-muted);
+}
+
+.cf-muted-note {
+  margin: 0;
+  font-size: 11px;
   color: var(--cf-muted);
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { HostToRuntime, Mode, NodeRef, Rect, RuntimeToHost, TreeNode } from '@codeframe/core';
+import type { HostToRuntime, InspectData, Mode, NodeRef, Rect, RuntimeToHost, TreeNode } from '@codeframe/core';
 import { t } from '../i18n';
 import SelectionOverlay from './SelectionOverlay.vue';
 
@@ -14,7 +14,14 @@ const props = defineProps<{
   selectedKey: string | null;
   label: string;
 }>();
-const emit = defineEmits<{ tree: [tree: TreeNode[]]; select: [node: NodeRef | null]; hover: [node: NodeRef | null]; key: [key: 'Escape' | 'e'] }>();
+const emit = defineEmits<{
+  tree: [tree: TreeNode[]];
+  select: [node: NodeRef | null];
+  hover: [node: NodeRef | null];
+  key: [key: 'Escape' | 'e'];
+  inspected: [key: string, data: InspectData];
+  textCommit: [key: string, text: string];
+}>();
 
 const container = ref<HTMLElement | null>(null);
 const frame = ref<HTMLIFrameElement | null>(null);
@@ -46,6 +53,18 @@ const hoverRect = computed(() => (hoverKey.value && hoverKey.value !== props.sel
 function send(msg: HostToRuntime) {
   const win = frame.value?.contentWindow;
   if (win && origin.value) win.postMessage(msg, origin.value);
+}
+
+/** Messages from the parent (inspect, force state) go out only after the handshake; before it the runtime would drop them. */
+defineExpose({
+  post(msg: HostToRuntime): void {
+    if (ready.value) send(msg);
+  },
+});
+
+function isInspectData(d: unknown): d is InspectData {
+  const v = d as Partial<InspectData> | null;
+  return typeof v === 'object' && v !== null && typeof v.styles === 'object' && v.styles !== null && Array.isArray(v.classes) && Array.isArray(v.components);
 }
 
 function onLoad() {
@@ -94,6 +113,12 @@ function onMessage(e: MessageEvent) {
     case 'cf:key':
       // Shortcuts pressed while the focus is inside the app.
       if (msg.key === 'Escape' || msg.key === 'e') emit('key', msg.key);
+      break;
+    case 'cf:inspected':
+      if (typeof msg.key === 'string' && isInspectData(msg.data)) emit('inspected', msg.key, msg.data);
+      break;
+    case 'cf:textCommit':
+      if (typeof msg.key === 'string' && typeof msg.text === 'string') emit('textCommit', msg.key, msg.text);
       break;
   }
 }

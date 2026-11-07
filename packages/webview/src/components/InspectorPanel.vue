@@ -98,11 +98,6 @@ const flags = computed(() => {
   color: var(--vscode-errorForeground, var(--cf-fg));
 }
 
-.cf-inspector {
-  border-left: 1px solid var(--cf-border);
-  overflow: auto;
-}
-
 .cf-inspector__body {
   display: flex;
   flex-direction: column;
