@@ -1,3 +1,4 @@
+import type { EditFailure, EditOp, HistoryState, InspectData, NodeInfo, PseudoState } from './edit.js';
 import type { SourceEntry } from './ids.js';
 import type { RuntimeInfo } from './runtime-info.js';
 import type { StatusItem } from './status.js';
@@ -23,14 +24,18 @@ export type RuntimeToHost =
   | { type: 'cf:rect'; key: string; rect: Rect | null }
   | { type: 'cf:tree'; tree: TreeNode[] }
   /** A Codeframe shortcut pressed while the focus is inside the app (the webview does not see it). */
-  | { type: 'cf:key'; key: 'Escape' | 'e' };
+  | { type: 'cf:key'; key: 'Escape' | 'e' }
+  | { type: 'cf:inspected'; key: string; data: InspectData }
+  | { type: 'cf:textCommit'; key: string; text: string };
 
 /** Host para o runtime. */
 export type HostToRuntime =
   | { type: 'cf:hello'; token: string }
   | { type: 'cf:setMode'; mode: Mode }
   | { type: 'cf:selectByKey'; key: string | null }
-  | { type: 'cf:clearHover' };
+  | { type: 'cf:clearHover' }
+  | { type: 'cf:inspect'; key: string }
+  | { type: 'cf:forceState'; key: string | null; state: PseudoState | null };
 
 /** Webview para a extensão. */
 export type WebviewToExt =
@@ -44,7 +49,11 @@ export type WebviewToExt =
   | { type: 'applySessionFix' }
   | { type: 'setLocale'; locale: string }
   /** The runtime sent a new `cf:tree`; the extension refreshes the map (debounced) and replies with `map`. */
-  | { type: 'treeChanged' };
+  | { type: 'treeChanged' }
+  | { type: 'edit'; requestId: number; op: EditOp }
+  | { type: 'describe'; id: string }
+  | { type: 'undo' }
+  | { type: 'redo' };
 
 /** Extensão para a webview. */
 export type ExtToWebview =
@@ -54,4 +63,8 @@ export type ExtToWebview =
   /** `text` holds the snippet lines joined by a line feed; its first line is `startLine`; `line` is the one to highlight. */
   | { type: 'snippet'; id: string; file: string; line: number; startLine: number; text: string }
   /** The snippet for `id` could not be produced (unknown element, file outside the project or unreadable). */
-  | { type: 'snippetError'; id: string };
+  | { type: 'snippetError'; id: string }
+  | { type: 'editResult'; requestId: number; ok: true }
+  | { type: 'editResult'; requestId: number; ok: false; reason: EditFailure; detail: string | null }
+  | { type: 'nodeInfo'; id: string; info: NodeInfo | null }
+  | { type: 'history'; state: HistoryState };
