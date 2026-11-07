@@ -13,10 +13,11 @@ const TREE_DEBOUNCE_MS = 150;
 const TREE_MAX_WAIT_MS = 500;
 
 /**
- * Starts the in-app runtime. Does nothing outside an iframe and does nothing twice.
+ * Starts the in-app runtime. Does nothing on the server (SSR), outside an iframe, or twice.
  * `version` is the runtime/plugin version injected by the Vite plugin; reserved for the handshake.
  */
 export function startRuntime(opts: { token: string; version: string }): void {
+  if (typeof window === 'undefined') return;
   const win = window as Window & { [STARTED]?: boolean };
   if (win.parent === win || win[STARTED]) return;
   win[STARTED] = true;

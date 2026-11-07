@@ -138,3 +138,33 @@ describe('laravel project', () => {
     }
   });
 });
+
+describe('project outside the codeframe repo', () => {
+  it('the injected runtime resolves without @codeframe/runtime in the project', async () => {
+    // A bare root in the OS temp dir: no node_modules, so only the plugin can find its runtime.
+    const root = mkdtempSync(join(tmpdir(), 'cf-outside-'));
+    writeFileSync(join(root, 'index.html'), '<div id="app"></div>');
+    const s = await createServer({ root, configFile: false, plugins: [codeframe()], logLevel: 'silent', server: { port: 0, host: '127.0.0.1' } });
+    try {
+      await s.listen();
+      const virtual = await s.transformRequest('virtual:codeframe/runtime');
+      expect(virtual!.code).toContain('startRuntime');
+      const importUrl = /from\s+"([^"]+)"/.exec(virtual!.code)?.[1];
+      expect(importUrl).toMatch(/^\/@fs\//);
+      const origin = new URL(s.resolvedUrls!.local[0]!).origin;
+      const res = await fetch(new URL(importUrl!, origin));
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('function startRuntime');
+    } finally {
+      await s.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not inject the browser runtime into SSR transforms', () => {
+    const [, runtime] = codeframe() as [any, any];
+    const sfc = '<template><div>x</div></template>\n';
+    expect(runtime.transform(sfc, '/p/src/A.vue', { ssr: true })).toBeNull();
+    expect(runtime.transform(sfc, '/p/src/A.vue').code).toContain('virtual:codeframe/runtime');
+  });
+});

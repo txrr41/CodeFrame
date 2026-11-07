@@ -1,15 +1,25 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { isLaravelProject, resolveAppUrl } from '@codeframe/adapter-laravel-inertia';
 import { instrumentSfc } from '@codeframe/adapter-vue';
 import type { RuntimeInfo, SourceEntry } from '@codeframe/core';
-import { loadEnv, type Plugin, type ResolvedConfig } from 'vite';
+import { loadEnv, searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from 'vite';
 import { createMiddleware } from './middleware.js';
 import { removeRuntimeFile, writeRuntimeFile } from './runtime-file.js';
 
 const VIRTUAL_ID = 'virtual:codeframe/runtime';
 const RESOLVED_VIRTUAL_ID = `\0${VIRTUAL_ID}`;
 const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
+/**
+ * The runtime is resolved from the plugin itself, never from the user's project: with the plugin
+ * linked by path or installed by pnpm, `@codeframe/runtime` is not in the project's node_modules.
+ */
+const RUNTIME_ENTRY = createRequire(import.meta.url).resolve('@codeframe/runtime').replaceAll('\\', '/');
+const RUNTIME_DIR = dirname(RUNTIME_ENTRY);
+const RUNTIME_IMPORT = `/@fs/${RUNTIME_ENTRY.replace(/^\/+/, '')}`;
 
 const stripQuery = (id: string) => id.split('?')[0]!;
 const isVueFile = (id: string) => stripQuery(id).endsWith('.vue');
@@ -93,15 +103,23 @@ export default function codeframe(): Plugin[] {
     name: 'codeframe:runtime',
     enforce: 'post',
     apply: 'serve',
+    config(user) {
+      // Lets the dev server serve the runtime from the plugin's folder. Giving `allow` turns off
+      // Vite's workspace detection, so the workspace root goes back in unless the user set `allow`.
+      const root = resolve(user.root ?? process.cwd());
+      const allow = user.server?.fs?.allow ? [RUNTIME_DIR] : [searchForWorkspaceRoot(root), RUNTIME_DIR];
+      return { server: { fs: { allow } } };
+    },
     resolveId(id) {
       return id === VIRTUAL_ID ? RESOLVED_VIRTUAL_ID : null;
     },
     load(id) {
       if (id !== RESOLVED_VIRTUAL_ID) return null;
-      return `import { startRuntime } from '@codeframe/runtime';\nstartRuntime({ token: ${JSON.stringify(token)}, version: ${JSON.stringify(VERSION)} });\n`;
+      return `import { startRuntime } from ${JSON.stringify(RUNTIME_IMPORT)};\nstartRuntime({ token: ${JSON.stringify(token)}, version: ${JSON.stringify(VERSION)} });\n`;
     },
-    transform(code, id) {
-      if (skip(id)) return null;
+    transform(code, id, options) {
+      // SSR renders on the server: the runtime only makes sense in the browser.
+      if (skip(id) || options?.ssr) return null;
       // Appended (imports are hoisted) so line numbers of the user's code stay the same.
       return { code: `${code}\nimport '${VIRTUAL_ID}';\n`, map: null };
     },
