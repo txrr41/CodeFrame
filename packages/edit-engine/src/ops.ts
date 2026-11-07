@@ -8,7 +8,7 @@ const ATTRIBUTE = 6;
 const DIRECTIVE = 7;
 const CLASS_RE = /^-?[_a-zA-Z][_a-zA-Z0-9-]*$/;
 
-const fail = (reason: EditFailure, detail: string | null = null): EditResult => ({ ok: false, reason, detail });
+export const fail = (reason: EditFailure, detail: string | null = null): EditResult => ({ ok: false, reason, detail });
 
 function escapeText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\{\{/g, "{{ '{{' }}");
@@ -33,7 +33,7 @@ function tagInfo(loc: Located): Tag {
 
 const lastEnd = (node: AstNode, t: Tag) => (node.props?.length ? node.props[node.props.length - 1].loc.end.offset : t.nameEnd);
 
-function insertAttr(ms: MagicString, loc: Located, text: string): void {
+export function insertAttr(ms: MagicString, loc: Located, text: string): void {
   const { node, source, eol } = loc;
   const t = tagInfo(loc);
   const props = node.props ?? [];
@@ -48,7 +48,7 @@ function insertAttr(ms: MagicString, loc: Located, text: string): void {
   } else ms.appendLeft(lastEnd(node, t), ' ' + text);
 }
 
-function removeAttr(ms: MagicString, loc: Located, p: AstNode): void {
+export function removeAttr(ms: MagicString, loc: Located, p: AstNode): void {
   const props = loc.node.props ?? [];
   const i = props.indexOf(p);
   const from = i > 0 ? props[i - 1].loc.end.offset : tagInfo(loc).nameEnd;
@@ -121,30 +121,23 @@ function setProp(ms: MagicString, loc: Located, name: string, value: string | nu
   return null;
 }
 
-function editClass(ms: MagicString, loc: Located, className: string, add: boolean): void {
+type ClassAttr = { attr: AstNode; quoted: boolean; vs: number; ve: number; value: string };
+
+function classAttr(loc: Located): ClassAttr | null {
   const attr = (loc.node.props ?? []).find((p) => p.type === ATTRIBUTE && p.name === 'class');
-  if (!attr) {
-    if (add) insertAttr(ms, loc, `class="${className}"`);
-    return;
-  }
+  if (!attr) return null;
   const raw = attr.loc.source;
   const q = raw.endsWith("'") ? "'" : raw.endsWith('"') ? '"' : null;
-  const vs = q ? attr.loc.start.offset + raw.indexOf(q) + 1 : -1;
-  const ve = q ? attr.loc.end.offset - 1 : -1;
-  const value = q ? raw.slice(raw.indexOf(q) + 1, raw.length - 1) : (attr.value?.content ?? '');
-  const tokens = value.split(/\s+/).filter(Boolean);
-  const has = tokens.includes(className);
-  if (add) {
-    if (has) return;
-    if (!q) ms.overwrite(attr.loc.start.offset, attr.loc.end.offset, `class="${[...tokens, className].join(' ')}"`);
-    else ms.appendLeft(ve, (tokens.length ? ' ' : '') + className);
-    return;
-  }
-  if (!has) return;
+  if (!q) return { attr, quoted: false, vs: -1, ve: -1, value: attr.value?.content ?? '' };
+  return { attr, quoted: true, vs: attr.loc.start.offset + raw.indexOf(q) + 1, ve: attr.loc.end.offset - 1, value: raw.slice(raw.indexOf(q) + 1, raw.length - 1) };
+}
+
+/** Removes every occurrence of `token`, together with the whitespace on one side. */
+function dropToken(value: string, token: string): string {
   let next = value;
   for (;;) {
-    const m = [...next.matchAll(/\S+/g)].find((x) => x[0] === className);
-    if (!m) break;
+    const m = [...next.matchAll(/\S+/g)].find((x) => x[0] === token);
+    if (!m) return next;
     let s = m.index!;
     let e = s + m[0].length;
     const after = /^\s*/.exec(next.slice(e))![0].length;
@@ -152,8 +145,47 @@ function editClass(ms: MagicString, loc: Located, className: string, add: boolea
     else s -= /\s*$/.exec(next.slice(0, s))![0].length;
     next = next.slice(0, s) + next.slice(e);
   }
-  if (next.trim() === '' || !q) return removeAttr(ms, loc, attr);
-  ms.overwrite(vs, ve, next);
+}
+
+/**
+ * Removes the `remove` tokens and adds `add` in one patch of the class attribute. `add` takes the place
+ * of the first removed token when there is one, otherwise it is appended. Formatting of the other tokens
+ * is preserved.
+ */
+export function rewriteClasses(ms: MagicString, loc: Located, remove: string[], add: string | null): void {
+  const c = classAttr(loc);
+  if (!c) {
+    if (add) insertAttr(ms, loc, `class="${add}"`);
+    return;
+  }
+  const tokens = c.value.split(/\s+/).filter(Boolean);
+  const present = remove.filter((t) => t !== add && tokens.includes(t));
+  const addNeeded = add !== null && !tokens.includes(add);
+  if (present.length === 0 && !addNeeded) return;
+  if (!c.quoted) {
+    const next = tokens.filter((t) => !present.includes(t));
+    if (addNeeded) next.push(add!);
+    if (next.length === 0) return removeAttr(ms, loc, c.attr);
+    ms.overwrite(c.attr.loc.start.offset, c.attr.loc.end.offset, `class="${next.join(' ')}"`);
+    return;
+  }
+  if (present.length === 0) {
+    ms.appendLeft(c.ve, (tokens.length ? ' ' : '') + add!);
+    return;
+  }
+  let next = c.value;
+  if (addNeeded) {
+    const m = [...next.matchAll(/\S+/g)].find((x) => present.includes(x[0]))!;
+    next = next.slice(0, m.index!) + add! + next.slice(m.index! + m[0].length);
+  }
+  for (const t of present) next = dropToken(next, t);
+  if (next.trim() === '') return removeAttr(ms, loc, c.attr);
+  ms.overwrite(c.vs, c.ve, next);
+}
+
+function editClass(ms: MagicString, loc: Located, className: string, add: boolean): void {
+  if (add) rewriteClasses(ms, loc, [], className);
+  else rewriteClasses(ms, loc, [className], null);
 }
 
 export function applyNodeOp(source: string, entry: SourceEntry, op: Exclude<EditOp, { kind: 'setStyle' }>): EditResult {
