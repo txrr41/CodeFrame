@@ -1,4 +1,4 @@
-import type { StatusItem, StatusLevel, WebviewToExt } from '@codeframe/core';
+import { STYLE_PROPS, type EditOp, type PseudoState, type StatusItem, type StyleProp, type StatusLevel, type WebviewToExt } from '@codeframe/core';
 
 /** Pure helpers for the VS Code glue (no `vscode` import, unit tested). */
 
@@ -103,7 +103,37 @@ export function debounce(fn: () => void, ms: number): { call(): void; cancel(): 
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const BARE = new Set(['ready', 'runDev', 'installPlugin', 'applySessionFix', 'openSettings', 'treeChanged']);
+const BARE = new Set(['ready', 'runDev', 'installPlugin', 'applySessionFix', 'openSettings', 'treeChanged', 'undo', 'redo']);
+const STYLE_SET = new Set<string>(STYLE_PROPS);
+const STATES = new Set(['hover', 'focus', 'active']);
+
+/** Validates an edit op and rebuilds it with only the known fields; null when malformed. */
+export function parseEditOp(raw: unknown): EditOp | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const o = raw as Record<string, unknown>;
+  if (!isStr(o.id)) return null;
+  const id = o.id;
+  switch (o.kind) {
+    case 'setText':
+      return isStr(o.text) ? { kind: 'setText', id, text: o.text } : null;
+    case 'setProp': {
+      const v = o.value;
+      const okValue = v === null || isStr(v) || isNum(v) || typeof v === 'boolean';
+      return isStr(o.name) && okValue ? { kind: 'setProp', id, name: o.name, value: v as string | number | boolean | null } : null;
+    }
+    case 'addClass':
+    case 'removeClass':
+      return isStr(o.className) ? { kind: o.kind, id, className: o.className } : null;
+    case 'setStyle': {
+      if (!isStr(o.property) || !STYLE_SET.has(o.property)) return null;
+      if (!(o.value === null || isStr(o.value))) return null;
+      if (!(o.state === null || (isStr(o.state) && STATES.has(o.state)))) return null;
+      return { kind: 'setStyle', id, property: o.property as StyleProp, value: o.value, state: o.state as PseudoState | null };
+    }
+    default:
+      return null;
+  }
+}
 
 /** Validates a message from the webview; anything unknown or malformed is null. */
 export function parseWebviewMessage(raw: unknown): WebviewToExt | null {
@@ -118,6 +148,12 @@ export function parseWebviewMessage(raw: unknown): WebviewToExt | null {
       return isStr(m.file) && isNum(m.line) ? { type: 'copyPath', file: m.file, line: m.line } : null;
     case 'requestSnippet':
       return isStr(m.id) ? { type: 'requestSnippet', id: m.id } : null;
+    case 'describe':
+      return isStr(m.id) ? { type: 'describe', id: m.id } : null;
+    case 'edit': {
+      const op = parseEditOp(m.op);
+      return isNum(m.requestId) && op ? { type: 'edit', requestId: m.requestId, op } : null;
+    }
     default:
       return null;
   }

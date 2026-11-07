@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { ExtToWebview, RuntimeInfo, SourceEntry } from '@codeframe/core';
+import { detectStyleContext, type StyleContext } from '@codeframe/edit-engine';
 import * as actions from './actions.js';
+import { EditService, type StepOutcome } from './edit-service.js';
 import { buildCsp, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml } from './helpers.js';
 import { snippetReply } from './snippet.js';
 import { SourceIndex } from './source-index.js';
@@ -39,6 +41,8 @@ export class CodeframePanel {
   private readonly index: SourceIndex;
   private readonly mapDebounce = debounce(() => void this.sendMap(), MAP_DEBOUNCE_MS);
   private readonly external = new Map<string, string>();
+  private readonly edits: EditService;
+  private styleContext: StyleContext | null = null;
   private entries: SourceEntry[] = [];
   private frameKey: string | null = null;
   private interval: ReturnType<typeof setInterval> | undefined;
@@ -56,6 +60,16 @@ export class CodeframePanel {
       const runtime = deps.state.current?.runtime;
       this.entries = runtime ? await deps.fetchMap(runtime) : [];
       return this.entries;
+    });
+    this.edits = new EditService({
+      root: deps.root,
+      entry: (id) => this.index.get(id),
+      refreshMap: () => this.index.refresh(),
+      readFile: (path) => readDocument(path),
+      writeFile: (path, text) => writeDocument(path, text),
+      isDirty: (path) => vscode.workspace.textDocuments.some((d) => d.isDirty && actions.samePath(d.uri.fsPath, path)),
+      styleContext: (sample) => (this.styleContext ??= this.detectStyle(sample)),
+      l10n: vscode.l10n,
     });
 
     this.disposables.push(
@@ -157,6 +171,7 @@ export class CodeframePanel {
       case 'ready':
         this.post({ type: 'setLocale', locale: normalizeLocale(vscode.env.language) });
         await this.sendState();
+        this.post({ type: 'history', state: this.edits.historyState() });
         await this.sendMap();
         return;
       case 'treeChanged':
@@ -177,9 +192,29 @@ export class CodeframePanel {
         return;
       case 'openSettings':
         return actions.openSettings();
+      case 'edit': {
+        const r = await this.edits.edit(msg.op);
+        this.post(r.ok ? { type: 'editResult', requestId: msg.requestId, ok: true } : { type: 'editResult', requestId: msg.requestId, ...r });
+        this.post({ type: 'history', state: this.edits.historyState() });
+        return;
+      }
+      case 'describe':
+        this.post({ type: 'nodeInfo', id: msg.id, info: await this.edits.describe(msg.id) });
+        return;
+      case 'undo':
+      case 'redo':
+        warnStep(msg.type === 'undo' ? await this.edits.undo() : await this.edits.redo());
+        this.post({ type: 'history', state: this.edits.historyState() });
+        return;
       case 'setLocale':
         return;
     }
+  }
+
+  /** Once per panel session (R2: no rule files). `sample` is the first template edited. */
+  private detectStyle(sample: string): StyleContext {
+    const at = (name: string) => `${this.deps.root.replace(/[\\/]+$/, '')}/${name}`;
+    return detectStyleContext({ packageJson: this.deps.readSync(at('package.json')), config: this.deps.readSync(at('codeframe.config.json')) }, sample);
   }
 
   /** Always replies (`snippet` or `snippetError`), so "View code" never stays busy. */
@@ -205,5 +240,39 @@ export class CodeframePanel {
     this.mapDebounce.cancel();
     this.unsubscribe();
     for (const d of this.disposables.splice(0)) d.dispose();
+  }
+}
+
+/** The open document's text when there is one (what the editor and the write see), else the file on disk. */
+async function readDocument(path: string): Promise<string> {
+  const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && actions.samePath(d.uri.fsPath, path));
+  if (open) return open.getText();
+  return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.file(path)));
+}
+
+/** Replaces the whole document through a `WorkspaceEdit` (so the editor's own undo works) and saves (so Vite sees it). */
+async function writeDocument(path: string, text: string): Promise<boolean> {
+  const uri = vscode.Uri.file(path);
+  const doc = await vscode.workspace.openTextDocument(uri);
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), text);
+  if (!(await vscode.workspace.applyEdit(edit))) return false;
+  return doc.save();
+}
+
+function warnStep(r: StepOutcome): void {
+  if (r.ok) return;
+  switch (r.reason) {
+    case 'stale':
+      void vscode.window.showWarningMessage(vscode.l10n.t('The file changed outside Codeframe, so this step can no longer be undone or redone.'));
+      return;
+    case 'dirty':
+      void vscode.window.showWarningMessage(vscode.l10n.t('The file has unsaved changes in the editor. Save or revert them first.'));
+      return;
+    case 'writeFailed':
+      void vscode.window.showWarningMessage(vscode.l10n.t('Codeframe could not write the file.'));
+      return;
+    case 'empty':
+      return;
   }
 }

@@ -1,0 +1,197 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { EditOp, SourceEntry } from '@codeframe/core';
+import { EditService, editLabel, type EditServiceDeps } from '../src/edit-service.js';
+import { parseWebviewMessage } from '../src/helpers.js';
+
+const ROOT = '/proj';
+const PATH = '/proj/src/A.vue';
+const SRC = '<template>\n  <h1 class="a">Oi</h1>\n</template>\n';
+const ent = (line = 2, file = 'src/A.vue'): SourceEntry => ({ id: 'x', file, line, column: 3, tag: 'h1', kind: 'element', inFor: false, inIf: false, inSlot: false });
+const setText = (text: string): EditOp => ({ kind: 'setText', id: 'x', text });
+
+/** pt-BR-ish fake translator, so the test proves labels go through l10n. */
+const PT: Record<string, string> = { Text: 'Texto', 'Padding top': 'Padding superior', 'Class {0}': 'Classe {0}', 'Prop {0}': 'Prop {0}', '{0} ({1})': '{0} ({1})' };
+const l10n = { t: (msg: string, ...args: unknown[]) => (PT[msg] ?? msg).replace(/\{(\d+)\}/g, (_, i: string) => String(args[Number(i)])) };
+
+function setup(over: Partial<EditServiceDeps> = {}, entry: SourceEntry | null = ent()) {
+  const files = new Map<string, string>([[PATH, SRC]]);
+  let current: SourceEntry | undefined = entry ?? undefined;
+  const deps: EditServiceDeps = {
+    root: ROOT,
+    entry: (id) => (id === 'x' ? current : undefined),
+    refreshMap: vi.fn(async () => undefined),
+    readFile: vi.fn(async (p: string) => {
+      const t = files.get(p);
+      if (t === undefined) throw new Error('ENOENT');
+      return t;
+    }),
+    writeFile: vi.fn(async (p: string, text: string) => {
+      files.set(p, text);
+      return true;
+    }),
+    isDirty: vi.fn(() => false),
+    styleContext: vi.fn(() => ({ strategy: 'scoped' as const, bem: false })),
+    l10n,
+    ...over,
+  };
+  return { svc: new EditService(deps), deps, files, setEntry: (e: SourceEntry | undefined) => (current = e) };
+}
+
+describe('EditService.edit', () => {
+  it('writes the engine result and records history', async () => {
+    const { svc, files, deps } = setup();
+    expect(await svc.edit(setText('Tchau'))).toEqual({ ok: true });
+    expect(files.get(PATH)).toBe(SRC.replace('Oi', 'Tchau'));
+    expect(deps.writeFile).toHaveBeenCalledWith(PATH, SRC.replace('Oi', 'Tchau'));
+    expect(svc.historyState()).toEqual({ canUndo: true, canRedo: false, undoLabel: 'Texto', redoLabel: null });
+  });
+
+  it('refuses when the document is dirty', async () => {
+    const { svc, deps, files } = setup({ isDirty: vi.fn(() => true) });
+    expect(await svc.edit(setText('Tchau'))).toEqual({ ok: false, reason: 'dirty', detail: null });
+    expect(deps.writeFile).not.toHaveBeenCalled();
+    expect(files.get(PATH)).toBe(SRC);
+    expect(svc.historyState().canUndo).toBe(false);
+  });
+
+  it('refuses a file outside the root', async () => {
+    const { svc, deps } = setup({}, ent(2, '../x.vue'));
+    expect(await svc.edit(setText('Tchau'))).toEqual({ ok: false, reason: 'outsideRoot', detail: null });
+    expect(deps.readFile).not.toHaveBeenCalled();
+    expect(deps.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the map once on stale and retries', async () => {
+    const { svc, deps, files, setEntry } = setup({}, ent(1));
+    (deps.refreshMap as ReturnType<typeof vi.fn>).mockImplementation(async () => setEntry(ent(2)));
+    expect(await svc.edit(setText('Tchau'))).toEqual({ ok: true });
+    expect(deps.refreshMap).toHaveBeenCalledTimes(1);
+    expect(files.get(PATH)).toBe(SRC.replace('Oi', 'Tchau'));
+  });
+
+  it('fails stale without writing when the refreshed map is still stale', async () => {
+    const { svc, deps } = setup({}, ent(1));
+    expect(await svc.edit(setText('Tchau'))).toMatchObject({ ok: false, reason: 'stale' });
+    expect(deps.refreshMap).toHaveBeenCalledTimes(1);
+    expect(deps.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('notFound when the id is unknown even after a refresh', async () => {
+    const { svc, deps } = setup({}, null);
+    expect(await svc.edit(setText('Tchau'))).toEqual({ ok: false, reason: 'notFound', detail: null });
+    expect(deps.refreshMap).toHaveBeenCalledTimes(1);
+  });
+
+  it('writeFailed when the write is refused', async () => {
+    const { svc } = setup({ writeFile: vi.fn(async () => false) });
+    expect(await svc.edit(setText('Tchau'))).toEqual({ ok: false, reason: 'writeFailed', detail: null });
+    expect(svc.historyState().canUndo).toBe(false);
+  });
+
+  it('passes the edited file as the style sample and its base name', async () => {
+    const { svc, deps } = setup();
+    await svc.edit({ kind: 'setStyle', id: 'x', property: 'padding-top', value: '8px', state: null });
+    expect(deps.styleContext).toHaveBeenCalledWith(SRC);
+    expect(svc.historyState().undoLabel).toBe('Padding superior');
+  });
+});
+
+describe('EditService ordering', () => {
+  it('applies concurrent edits one after another, so none is lost', async () => {
+    const { svc, files } = setup();
+    const [a, b] = await Promise.all([svc.edit(setText('Tchau')), svc.edit({ kind: 'addClass', id: 'x', className: 'b' })]);
+    expect(a).toEqual({ ok: true });
+    expect(b).toEqual({ ok: true });
+    expect(files.get(PATH)).toContain('Tchau');
+    expect(files.get(PATH)).toMatch(/class="a b"/);
+    expect(await svc.undo()).toEqual({ ok: true });
+    expect(await svc.undo()).toEqual({ ok: true });
+    expect(files.get(PATH)).toBe(SRC);
+  });
+});
+
+describe('EditService history', () => {
+  it('undo restores before; redo reapplies', async () => {
+    const { svc, files } = setup();
+    await svc.edit(setText('Tchau'));
+    expect(await svc.undo()).toEqual({ ok: true });
+    expect(files.get(PATH)).toBe(SRC);
+    expect(svc.historyState()).toEqual({ canUndo: false, canRedo: true, undoLabel: null, redoLabel: 'Texto' });
+    expect(await svc.redo()).toEqual({ ok: true });
+    expect(files.get(PATH)).toBe(SRC.replace('Oi', 'Tchau'));
+  });
+
+  it('undo fails stale when the file changed outside', async () => {
+    const { svc, files, deps } = setup();
+    await svc.edit(setText('Tchau'));
+    files.set(PATH, 'something else');
+    (deps.writeFile as ReturnType<typeof vi.fn>).mockClear();
+    expect(await svc.undo()).toEqual({ ok: false, reason: 'stale' });
+    expect(deps.writeFile).not.toHaveBeenCalled();
+    expect(svc.historyState().canUndo).toBe(false);
+  });
+
+  it('undo refuses a dirty file and keeps the entry', async () => {
+    const dirty = vi.fn(() => false);
+    const { svc } = setup({ isDirty: dirty });
+    await svc.edit(setText('Tchau'));
+    dirty.mockReturnValue(true);
+    expect(await svc.undo()).toEqual({ ok: false, reason: 'dirty' });
+    expect(svc.historyState().canUndo).toBe(true);
+  });
+});
+
+describe('EditService.describe', () => {
+  it('describes the node', async () => {
+    const { svc } = setup();
+    expect(await svc.describe('x')).toMatchObject({ tag: 'h1', staticClasses: ['a'] });
+  });
+  it('null outside the root', async () => {
+    const { svc } = setup({}, ent(2, '../x.vue'));
+    expect(await svc.describe('x')).toBeNull();
+  });
+});
+
+describe('editLabel', () => {
+  it('builds localized labels from the op', () => {
+    expect(editLabel({ kind: 'setText', id: 'x', text: 'a' }, l10n)).toBe('Texto');
+    expect(editLabel({ kind: 'setProp', id: 'x', name: 'size', value: 1 }, l10n)).toBe('Prop size');
+    expect(editLabel({ kind: 'addClass', id: 'x', className: 'pa-4' }, l10n)).toBe('Classe pa-4');
+    expect(editLabel({ kind: 'removeClass', id: 'x', className: 'pa-4' }, l10n)).toBe('Classe pa-4');
+    expect(editLabel({ kind: 'setStyle', id: 'x', property: 'padding-top', value: '1px', state: null }, l10n)).toBe('Padding superior');
+    expect(editLabel({ kind: 'setStyle', id: 'x', property: 'padding-top', value: '1px', state: 'hover' }, l10n)).toBe('Padding superior (:hover)');
+  });
+});
+
+describe('parseWebviewMessage (edit messages)', () => {
+  it('accepts a valid edit', () => {
+    const op = { kind: 'setStyle', id: 'x', property: 'padding-top', value: '8px', state: null };
+    expect(parseWebviewMessage({ type: 'edit', requestId: 1, op })).toEqual({ type: 'edit', requestId: 1, op });
+    const prop = { kind: 'setProp', id: 'x', name: 'disabled', value: true };
+    expect(parseWebviewMessage({ type: 'edit', requestId: 2, op: prop })).toEqual({ type: 'edit', requestId: 2, op: prop });
+    const cls = { kind: 'addClass', id: 'x', className: 'pa-4' };
+    expect(parseWebviewMessage({ type: 'edit', requestId: 3, op: cls })).toEqual({ type: 'edit', requestId: 3, op: cls });
+    const text = { kind: 'setText', id: 'x', text: 'Oi' };
+    expect(parseWebviewMessage({ type: 'edit', requestId: 4, op: text })).toEqual({ type: 'edit', requestId: 4, op: text });
+  });
+  it('drops extra fields from the op', () => {
+    expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setText', id: 'x', text: 'Oi', evil: 1 } })).toEqual({
+      type: 'edit',
+      requestId: 1,
+      op: { kind: 'setText', id: 'x', text: 'Oi' },
+    });
+  });
+  it('rejects an unknown kind or property', () => {
+    expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'rm', id: 'x' } })).toBeNull();
+    expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setStyle', id: 'x', property: 'position', value: 'fixed', state: null } })).toBeNull();
+    expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setStyle', id: 'x', property: 'color', value: 'red', state: 'visited' } })).toBeNull();
+    expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setProp', id: 'x', name: 'a', value: {} } })).toBeNull();
+    expect(parseWebviewMessage({ type: 'edit', op: { kind: 'setText', id: 'x', text: 'Oi' } })).toBeNull();
+  });
+  it('accepts describe, undo, redo', () => {
+    expect(parseWebviewMessage({ type: 'describe', id: 'x' })).toEqual({ type: 'describe', id: 'x' });
+    expect(parseWebviewMessage({ type: 'describe' })).toBeNull();
+    expect(parseWebviewMessage({ type: 'undo' })).toEqual({ type: 'undo' });
+    expect(parseWebviewMessage({ type: 'redo' })).toEqual({ type: 'redo' });
+  });
+});

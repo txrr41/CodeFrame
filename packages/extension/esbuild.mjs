@@ -7,7 +7,20 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const at = (...p) => resolve(here, ...p);
-const common = { bundle: true, platform: 'node', format: 'cjs', target: 'node20', sourcemap: true, logLevel: 'info' };
+// @vue/compiler-sfc (via @codeframe/edit-engine) embeds @vue/consolidate, which require()s ~40 optional
+// template engines (pug, ejs, handlebars...) only when a template uses `lang`. Codeframe only calls `parse`,
+// so whatever of those is not installed stays an external require that never runs.
+const optionalSfcEngines = {
+  name: 'vue-sfc-optional-engines',
+  setup(b) {
+    b.onResolve({ filter: /^[^./]/ }, async (args) => {
+      if (args.pluginData?.inner || !/[\\/]@vue[\\/]compiler-sfc[\\/]/.test(args.importer)) return undefined;
+      const r = await b.resolve(args.path, { kind: args.kind, importer: args.importer, resolveDir: args.resolveDir, pluginData: { inner: true } });
+      return r.errors.length > 0 ? { path: args.path, external: true } : { path: r.path, external: r.external, namespace: r.namespace, sideEffects: r.sideEffects };
+    });
+  },
+};
+const common = { bundle: true, platform: 'node', format: 'cjs', target: 'node20', sourcemap: true, logLevel: 'info', plugins: [optionalSfcEngines] };
 
 if (process.argv.includes('--e2e')) {
   rmSync(at('out-e2e'), { recursive: true, force: true });

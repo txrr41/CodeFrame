@@ -111,7 +111,8 @@ async function readText(uri: vscode.Uri): Promise<string | null> {
 /** True when `file` (relative to `root`) is tracked by git. */
 export type IsTracked = (root: string, file: string) => Promise<boolean>;
 
-const samePath = (a: string, b: string) => {
+/** Same file path, case-insensitive on Windows. */
+export const samePath = (a: string, b: string) => {
   const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
   return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 };
