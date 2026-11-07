@@ -6,6 +6,7 @@ import { isLaravelProject, resolveAppUrl } from '@codeframe/adapter-laravel-iner
 import { instrumentSfc } from '@codeframe/adapter-vue';
 import type { RuntimeInfo, SourceEntry } from '@codeframe/core';
 import { loadEnv, searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from 'vite';
+import { findIdCollisions } from './collisions.js';
 import { createMiddleware } from './middleware.js';
 import { removeRuntimeFile, writeRuntimeFile } from './runtime-file.js';
 
@@ -44,6 +45,9 @@ export default function codeframe(): Plugin[] {
       if (!result) {
         entriesByFile.delete(stripQuery(id));
         return null;
+      }
+      for (const c of findIdCollisions(entriesByFile, stripQuery(id), result.entries)) {
+        config.logger.warn(`[codeframe] id ${c.id} is used by ${c.a} and ${c.b}; selecting one of them may show the other's source.`);
       }
       // Replace (not append) so stale entries from earlier edits of this file disappear.
       entriesByFile.set(stripQuery(id), result.entries);

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import * as vscode from 'vscode';
 import { files as fsFiles, resetStub, textDocuments as stubDocs, Uri, window, type FakeTerminal } from './vscode-stub.js';
 import { applySessionFix, copyPath, installPlugin, openInEditor, pickDevCommand, ProposalProvider, runDev } from '../src/actions.js';
@@ -22,6 +24,20 @@ describe('pickDevCommand', () => {
   it('ignores composer.json without scripts.dev and broken json', () => {
     expect(pickDevCommand(root, files({ 'composer.json': '{"scripts":{"test":"x"}}', 'package.json': '{"scripts":{"dev":"vite"}}' }))).toEqual({ cmd: 'npm run dev' });
     expect(pickDevCommand(root, files({ 'composer.json': '{oops', 'package.json': 'nope' }))).toBeNull();
+  });
+});
+
+describe('the repo fixture', () => {
+  it('has a dev script, so "Run the project" types npm run dev there', () => {
+    const fixture = fileURLToPath(new URL('../../../fixtures/vue-vite', import.meta.url));
+    const read = (p: string) => {
+      try {
+        return readFileSync(p, 'utf8');
+      } catch {
+        return null;
+      }
+    };
+    expect(pickDevCommand(fixture, read)).toEqual({ cmd: 'npm run dev' });
   });
 });
 

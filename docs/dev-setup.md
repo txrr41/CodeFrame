@@ -25,12 +25,12 @@ import codeframe from '@codeframe/vite-plugin';
 export default defineConfig({ plugins: [vue(), codeframe()] });
 ```
 
-The plugin only runs in `vite serve`. While the server is up it writes `.codeframe/runtime.json` (git-ignored) and removes it on exit. The workspace packages `@codeframe/*` must be built first (`npm run build` in this repository).
+The plugin only runs in `vite serve`. While the server is up it writes `.codeframe/runtime.json` (git-ignored) and removes it on exit. The workspace packages `@codeframe/*` must be built first (`npm run build` in this repository). Installing by path only links the plugin folder; the plugin finds its own runtime inside this repository, so the project does not need `@codeframe/runtime` installed.
 
 ## Automated checks
 
 - `npm test`, `npm run typecheck`, `npm run build`.
-- `npm run smoke`: starts the fixture dev server and checks `runtime.json`, `/__codeframe/ping`, `data-cf` ids, `/__codeframe/map`, the map after an edit (on a temporary copy of the fixture) and `runtime.json` removal on stop.
+- `npm run smoke`: starts the fixture dev server and checks `runtime.json`, `/__codeframe/ping`, `data-cf` ids, `/__codeframe/map`, the map after an edit (on a temporary copy of the fixture) and `runtime.json` removal on stop. It then copies the fixture to the OS temp dir (outside the repository), installs the plugin there by path (`npm install <repo>/packages/vite-plugin`, offline), runs the extension's real probe and map fetch against that server, and loads the page in headless Chrome or Edge inside an iframe to check that the runtime starts and sends a tree with ids (skipped with a notice when no browser is found).
 - `npm run test:e2e -w codeframe`: extension tests inside VS Code (CI runs it under `xvfb-run` on Linux).
 
 ## Manual check
@@ -39,7 +39,7 @@ Needs a human in front of VS Code.
 
 ### fixtures/vue-vite
 
-1. In `fixtures/vue-vite`, run the dev server (`npx vite`), then open Codeframe from the F5 host.
+1. In `fixtures/vue-vite`, run the dev server (`npm run dev`, or "Run the project" in Codeframe), then open Codeframe from the F5 host.
 2. The status bar shows System, Plugin and Git in green.
 3. Navegar mode: links on the page work.
 4. Editar mode: clicking a button selects it without navigating.
@@ -50,11 +50,13 @@ Needs a human in front of VS Code.
 
 ### Passe (Laravel + Inertia)
 
-Ask the owner before doing this: it adds the plugin to the Passe `vite.config.js` and `package.json` locally, without committing. Do not commit anything in the Passe repo.
+Ask the owner before doing this: it changes `vite.config.js`, `package.json`, `package-lock.json` and possibly `.env` in Passe locally, without committing. Do not commit anything in the Passe repo.
 
-1. Install the plugin by path and add it to `vite.config.js`.
-2. App and Vite appear as separate URLs.
-3. The session warning shows the `.env` diff; apply it.
-4. Log in while in Navegar mode, then switch to Editar.
-5. Selecting Vuetify and project components shows the right `file:line`.
-6. Undo the local changes in Passe (`git checkout` on those two files, `npm install` to restore `node_modules`).
+1. Back up `.env` first (it is not tracked by git, so `git checkout` cannot restore it): `cp .env .env.codeframe-backup`.
+2. Install the plugin by path: `npm install <path-to-codeframe>/packages/vite-plugin`.
+3. Passe's `vite.config.js` uses `vite-plus` with `lazyPlugins(() => [...])`. Add `import codeframe from '@codeframe/vite-plugin';` and put `codeframe()` inside the array returned by `lazyPlugins`, after `vue(...)`.
+4. App and Vite appear as separate URLs.
+5. The session cookie fix (`SESSION_SAME_SITE=none` + `SESSION_SECURE_COOKIE=true`) only works when the app is a secure context. With `APP_URL=http://passeweb.test:8000` Codeframe shows "needs https or localhost" and offers no fix; serve the site as https (Herd: "secure") or open it on `http://localhost:8000` (and set `APP_URL` accordingly) to get the `.env` diff, then apply it.
+6. Log in while in Navegar mode, then switch to Editar.
+7. Selecting Vuetify and project components shows the right `file:line`.
+8. Undo every local change in Passe: `git checkout -- vite.config.js package.json package-lock.json`, `mv .env.codeframe-backup .env`, then `npm install` to restore `node_modules`.
