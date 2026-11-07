@@ -1,4 +1,4 @@
-import { parseRuntimeInfo, type RuntimeInfo } from '@codeframe/core';
+import { parseRuntimeInfo, type RuntimeInfo, type SourceEntry } from '@codeframe/core';
 import { checkSessionCookie } from '@codeframe/adapter-laravel-inertia';
 
 export type FetchLike = (
@@ -28,6 +28,11 @@ export type ProbeResult = {
 };
 
 const TIMEOUT_MS = 1500;
+
+/** Plugin endpoints live at the server root, whatever path or trailing slash `viteUrl` has. */
+export function endpoint(runtime: RuntimeInfo, name: 'ping' | 'map'): string {
+  return new URL(`/__codeframe/${name}`, runtime.viteUrl).toString();
+}
 
 function joinPath(root: string, rel: string): string {
   return `${root.replace(/[\\/]+$/, '')}/${rel}`;
@@ -69,7 +74,7 @@ export async function probe(root: string, deps: ProbeDeps): Promise<ProbeResult>
 
 async function pingVite(runtime: RuntimeInfo, deps: ProbeDeps): Promise<ProbeResult['vitePing']> {
   try {
-    const r = await deps.fetch(`${runtime.viteUrl}/__codeframe/ping`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const r = await deps.fetch(endpoint(runtime, 'ping'), { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!r.ok) return { ok: false };
     const body = (await r.json()) as { version?: unknown } | null;
     return typeof body?.version === 'string' ? { ok: true, version: body.version } : { ok: true };
@@ -114,4 +119,13 @@ async function readPluginDeclared(root: string, deps: ProbeDeps): Promise<boolea
   } catch {
     return false;
   }
+}
+
+/** Fetches the source map (`/__codeframe/map`) from the running plugin. */
+export async function fetchMap(runtime: RuntimeInfo, fetchFn: FetchLike): Promise<SourceEntry[]> {
+  const r = await fetchFn(endpoint(runtime, 'map'), { headers: { 'x-codeframe-token': runtime.token }, signal: AbortSignal.timeout(3000) });
+  if (!r.ok) throw new Error(`map ${r.status}`);
+  const body: unknown = await r.json();
+  if (!Array.isArray(body)) throw new Error('map is not a list');
+  return body as SourceEntry[];
 }

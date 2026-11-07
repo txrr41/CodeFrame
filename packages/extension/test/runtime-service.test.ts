@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RuntimeInfo } from '@codeframe/core';
-import { probe, type FetchLike } from '../src/runtime-service.js';
+import { fetchMap, probe, type FetchLike } from '../src/runtime-service.js';
 import { computeStatus } from '../src/status.js';
 
 const info: RuntimeInfo = { viteUrl: 'http://localhost:5173', appUrl: 'http://localhost:5173', pid: 42, pluginVersion: '0.1.0', framework: 'vue-vite', token: 't' };
@@ -64,6 +64,22 @@ describe('probe', () => {
     expect((await d('{"dependencies":{}}')).pluginDeclared).toBe(false);
     expect((await d('not json')).pluginDeclared).toBe(false);
     expect((await d(null)).pluginDeclared).toBe(false);
+  });
+  it('joins the endpoint paths whatever trailing slash or path viteUrl has', async () => {
+    for (const viteUrl of ['http://localhost:5173', 'http://localhost:5173/', 'http://localhost:5173/base/']) {
+      const seen: string[] = [];
+      const fetch: FetchLike = async (u, init) => {
+        seen.push(u);
+        if (u === 'http://localhost:5173/__codeframe/ping') return res(200, {}, { version: '0.1.0' });
+        if (u === 'http://localhost:5173/__codeframe/map' && init?.headers?.['x-codeframe-token'] === 't') return res(200, {}, []);
+        return res(404);
+      };
+      const rt = { ...info, viteUrl };
+      const p = await probe('/proj', { readFile: async () => JSON.stringify(rt), isPidAlive: () => true, fetch });
+      expect(p.vitePing.ok, viteUrl).toBe(true);
+      await expect(fetchMap(rt, fetch)).resolves.toEqual([]);
+      expect(seen.filter((u) => u.includes('//__codeframe'))).toEqual([]);
+    }
   });
   it('frameBlocked ignores permissive headers', async () => {
     const blocked = async (h: Record<string, string>) =>

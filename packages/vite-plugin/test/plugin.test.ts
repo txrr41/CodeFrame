@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +7,8 @@ import { build, createServer, type ViteDevServer } from 'vite';
 import codeframe from '../src/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseRuntimeInfo, type RuntimeInfo, type SourceEntry } from '@codeframe/core';
+// The extension's real client code, against this real server (the contract between the two packages).
+import { fetchMap, probe, type FetchLike } from '../../extension/src/runtime-service.js';
 
 const fixture = fileURLToPath(new URL('../../../fixtures/vue-vite', import.meta.url));
 const configFile = join(fixture, 'vite.config.ts');
@@ -32,7 +35,6 @@ describe('codeframe vite plugin', () => {
   it('writes runtime.json on listen', async () => {
     expect(info).toMatchObject({ framework: 'vue-vite', pid: process.pid });
     expect(info.token).toMatch(/^[0-9a-f]{32}$/);
-    expect(info.viteUrl).toBe(url);
     expect(await readFile(join(fixture, '.codeframe/.gitignore'), 'utf8')).toBe('*\n');
   });
 
@@ -58,6 +60,21 @@ describe('codeframe vite plugin', () => {
     const r = await server.transformRequest('virtual:codeframe/runtime');
     expect(r!.code).toContain('startRuntime');
     expect(r!.code).toContain(info.token);
+  });
+
+  it('writes origins without a trailing slash, so the extension can join paths', () => {
+    expect(info.viteUrl).toBe(new URL(url).origin);
+    expect(info.appUrl).toBe(new URL(url).origin);
+  });
+
+  it('the extension probe and map fetch work against the live server', async () => {
+    const realFetch = fetch as unknown as FetchLike;
+    const p = await probe(fixture, { readFile: (f) => readFile(f, 'utf8'), isPidAlive: () => true, fetch: realFetch });
+    expect(p.vitePing).toEqual({ ok: true, version: info.pluginVersion });
+    expect(p.app).toMatchObject({ ok: true, status: 200, frameBlocked: false });
+    await server.transformRequest('/src/App.vue');
+    const entries = await fetchMap(p.runtime!, realFetch);
+    expect(entries.some((e) => e.file === 'src/App.vue')).toBe(true);
   });
 
   it('removes runtime.json on close', async () => {
@@ -101,5 +118,23 @@ describe('transform details', () => {
     expect(instrument.transform(sfc, file)).toBeTruthy();
     instrument.transform('<template><div></template>', file);
     expect(instrument.transform('<template><div></template>', file)).toBeNull();
+  });
+});
+
+describe('laravel project', () => {
+  it('writes the APP_URL from .env as appUrl, without a trailing slash', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cf-laravel-'));
+    writeFileSync(join(root, 'artisan'), '');
+    writeFileSync(join(root, 'composer.json'), JSON.stringify({ require: { 'laravel/framework': '^12.0' } }));
+    writeFileSync(join(root, '.env'), 'APP_URL=http://passeweb.test:8000/\n');
+    const s = await createServer({ root, configFile: false, plugins: [codeframe()], logLevel: 'silent', server: { port: 0, host: '127.0.0.1' } });
+    try {
+      await s.listen();
+      const rt = parseRuntimeInfo(JSON.parse(await readFile(join(root, '.codeframe/runtime.json'), 'utf8')))!;
+      expect(rt).toMatchObject({ framework: 'laravel-inertia', appUrl: 'http://passeweb.test:8000', viteUrl: new URL(s.resolvedUrls!.local[0]!).origin });
+    } finally {
+      await s.close();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

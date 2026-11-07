@@ -59,8 +59,10 @@ export default function codeframe(): Plugin[] {
       }
 
       server.httpServer?.once('listening', () => {
-        const viteUrl = server.resolvedUrls?.local[0];
-        if (!viteUrl) return;
+        const local = server.resolvedUrls?.local[0];
+        if (!local) return;
+        // Origin only (no trailing slash, no base path): the endpoints are served at the root.
+        const viteUrl = new URL(local).origin;
         const laravel = isLaravelProject(root);
         const appUrl = (laravel && resolveAppUrl(loadEnv(config.mode, root, 'APP_'))) || viteUrl;
         const info: RuntimeInfo = {

@@ -2,12 +2,12 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
-import type { RuntimeInfo, SourceEntry, StatusLevel } from '@codeframe/core';
+import type { RuntimeInfo, StatusLevel } from '@codeframe/core';
 import { PROPOSAL_SCHEME, ProposalProvider, type ReadFile } from './actions.js';
 import { isGitTracked, readGitState } from './git-status.js';
 import { shallowestDir, worstLevel } from './helpers.js';
 import { CodeframePanel } from './panel.js';
-import { probe, type FetchLike } from './runtime-service.js';
+import { fetchMap, probe, type FetchLike } from './runtime-service.js';
 import { StateService } from './state.js';
 
 const VITE_CONFIG_GLOB = '**/vite.config.{js,ts,mjs,mts,cjs,cts}';
@@ -36,14 +36,7 @@ function git(root: string, args: string[]): Promise<string> {
 }
 const gitStatus = (root: string) => git(root, ['status', '--porcelain']);
 const isTracked = (root: string, file: string) => isGitTracked(root, file, git);
-
-async function fetchMap(runtime: RuntimeInfo): Promise<SourceEntry[]> {
-  const r = await fetch(`${runtime.viteUrl}/__codeframe/map`, { headers: { 'x-codeframe-token': runtime.token }, signal: AbortSignal.timeout(3000) });
-  if (!r.ok) throw new Error(`map ${r.status}`);
-  const body: unknown = await r.json();
-  if (!Array.isArray(body)) throw new Error('map is not a list');
-  return body as SourceEntry[];
-}
+const realFetch = fetch as unknown as FetchLike;
 
 /** The project root: folder of the least nested `vite.config.*`, else the first workspace folder. */
 async function findRoot(): Promise<string | null> {
@@ -91,7 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const services = findRoot().then((root) => {
     if (!root) return null;
     const state = new StateService({
-      probe: () => probe(root, { readFile: (p) => readFile(p, 'utf8'), isPidAlive, fetch: fetch as unknown as FetchLike }),
+      probe: () => probe(root, { readFile: (p) => readFile(p, 'utf8'), isPidAlive, fetch: realFetch }),
       git: () => readGitState(root, gitStatus),
       extVersion,
     });
@@ -111,7 +104,7 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage(vscode.l10n.t('Open a folder with a Vite project to use Codeframe.'));
         return;
       }
-      CodeframePanel.show({ extensionUri: context.extensionUri, root: s.root, state: s.state, proposals, readSync, isTracked, fetchMap });
+      CodeframePanel.show({ extensionUri: context.extensionUri, root: s.root, state: s.state, proposals, readSync, isTracked, fetchMap: (runtime: RuntimeInfo) => fetchMap(runtime, realFetch) });
     }),
   );
 }
