@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, provide, ref, watch } from 'vue';
-import type { EditOp, InspectData, NodeRef, PseudoState, SourceEntry, StyleProp } from '@codeframe/core';
+import type { EditOp, InspectData, NodeInfo, NodeRef, PseudoState, SourceEntry, StyleProp } from '@codeframe/core';
 import { scopeTargets } from '@codeframe/edit-engine/scope';
 import { t } from '../../i18n';
+import type { EditFailureInfo } from '../../selection-inspect';
 import AppearanceSection from './AppearanceSection.vue';
 import ClassesSection from './ClassesSection.vue';
+import EditNotice from './EditNotice.vue';
 import { INSPECT_REVISION } from './fields/draft';
 import LayoutSection from './LayoutSection.vue';
 import PropsSection from './PropsSection.vue';
+import ScopeBar from './ScopeBar.vue';
 import SizeSection from './SizeSection.vue';
 import SpacingSection from './SpacingSection.vue';
 import StatesSection from './StatesSection.vue';
@@ -18,12 +21,31 @@ const props = defineProps<{
   entries: Record<string, SourceEntry>;
   /** Last `cf:inspected` for the selected node; null while the runtime has not answered. */
   data: InspectData | null;
+  /** `describe` reply for the selected node. */
+  info: NodeInfo | null;
+  failure: EditFailureInfo | null;
+  /** Ops waiting for the v-for warning. */
+  pending: EditOp[];
 }>();
 const state = defineModel<PseudoState | null>('state', { required: true });
-const emit = defineEmits<{ edit: [op: EditOp] }>();
+const emit = defineEmits<{
+  edit: [op: EditOp];
+  confirmPending: [];
+  cancelPending: [];
+  dismissFailure: [];
+  openCode: [id: string];
+}>();
 
-/** Where ops land: the default target (the instance when there is a use site). Task 10 lets the user pick another. */
-const target = computed(() => (props.node ? (scopeTargets(props.node, props.entries)[0] ?? null) : null));
+/** Where an edit can land (spec 7.2.1); the first one is the default. */
+const targets = computed(() => (props.node ? scopeTargets(props.node, props.entries) : []));
+/** Index of the target the user picked in the scope bar; back to the default on a new selection. */
+const chosen = ref(0);
+watch(
+  () => props.node?.key,
+  () => (chosen.value = 0),
+);
+/** Where ops land. */
+const target = computed(() => targets.value[chosen.value] ?? targets.value[0] ?? null);
 
 const revision = ref(0);
 provide(INSPECT_REVISION, revision);
@@ -51,9 +73,23 @@ function setProp(id: string, name: string, value: string | number | boolean | nu
     <div class="cf-properties__header"><slot name="header" /></div>
 
     <template v-if="node">
+      <EditNotice
+        :node="node"
+        :entries="entries"
+        :info="info"
+        :components="data?.components ?? []"
+        :failure="failure"
+        :pending="pending"
+        @confirm-for="emit('confirmPending')"
+        @cancel-for="emit('cancelPending')"
+        @dismiss="emit('dismissFailure')"
+        @edit="emit('edit', $event)"
+        @open-code="emit('openCode', $event)"
+      />
       <p v-if="!target" class="cf-panel__empty">{{ t('properties.noTarget') }}</p>
       <p v-else-if="!data" class="cf-panel__empty" role="status">{{ t('properties.loading') }}</p>
       <div v-else class="cf-properties__sections">
+        <ScopeBar v-model="chosen" :targets="targets" />
         <StatesSection v-model="state" />
         <PropsSection :components="data.components" @prop="setProp" />
         <LayoutSection :styles="data.styles" @style="setStyle" />

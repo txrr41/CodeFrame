@@ -34,8 +34,8 @@ const inspector = ref<InstanceType<typeof InspectorPanel> | null>(null);
 const canvas = ref<InstanceType<typeof CanvasView> | null>(null);
 
 const editing = computed(() => mode.value === 'edit');
-const selection = useSelectionInspect({ selected, editing, canvas, edit });
-const { inspected, pseudoState } = selection;
+const selection = useSelectionInspect({ selected, editing, canvas, edit, entries });
+const { inspected, nodeInfo, pseudoState, pending, failure } = selection;
 
 /** system/vite (or the Laravel app) in error means there is nothing to show in the canvas. */
 const blocking = computed(
@@ -133,6 +133,18 @@ function copyPath() {
   if (s) bridge.post({ type: 'copyPath', file: s.file, line: s.line });
 }
 
+/** "Open in code" from a notice: the element's place in its file. */
+function openCode(id: string) {
+  const e = entries.value[id];
+  if (e) bridge.post({ type: 'openInEditor', file: e.file, line: e.line, column: e.column });
+}
+
+/** Text typed in the canvas is written on the element's own template. */
+function onTextCommit(key: string, text: string) {
+  const id = findNode(key)?.ownId;
+  if (id) void selection.send({ kind: 'setText', id, text });
+}
+
 function onStatusAction(action: NonNullable<StatusItem['action']>) {
   bridge.post({ type: action });
 }
@@ -148,12 +160,13 @@ function isTyping(target: EventTarget | null): boolean {
 
 /** E toggles the mode; Esc (edit mode) selects the parent; undo/redo go to the extension. True when the key was handled. */
 function shortcut(key: 'e' | 'Escape' | 'undo' | 'redo'): boolean {
-  if (snippet.value) return false;
+  // Undo and redo work even while the code preview is open; E and Esc belong to the preview then.
   if (key === 'undo' || key === 'redo') {
     if (key === 'undo') selection.undo();
     else selection.redo();
     return true;
   }
+  if (snippet.value) return false;
   if (key === 'e') {
     mode.value = editing.value ? 'navigate' : 'edit';
     return true;
@@ -237,6 +250,7 @@ onBeforeUnmount(() => {
         @select="onRuntimeSelect"
         @key="shortcut"
         @inspected="selection.onInspected"
+        @text-commit="onTextCommit"
         @ready="selection.onReady"
       />
       <p v-else class="cf-app__waiting">{{ t('canvas.waiting') }}</p>
@@ -248,9 +262,16 @@ onBeforeUnmount(() => {
       :node="selected"
       :entries="entries"
       :data="inspected"
+      :info="nodeInfo"
+      :failure="failure"
+      :pending="pending"
       :state="pseudoState"
       @update:state="selection.setState"
       @edit="selection.send"
+      @confirm-pending="selection.confirmPending"
+      @cancel-pending="selection.cancelPending"
+      @dismiss-failure="selection.dismissFailure"
+      @open-code="openCode"
     >
       <template #header>
         <InspectorPanel
