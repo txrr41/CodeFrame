@@ -98,7 +98,8 @@ export class EditService {
         }
         return fail(r.reason, r.detail);
       }
-      if (r.text === source) return { ok: true };
+      // Nothing to write is never a success: the panel would claim a change the code does not have.
+      if (r.text === source) return fail('unsupported', 'nochange');
       // The read was async: re-check the editor before writing.
       if (deps.isDirty(path)) return fail('dirty');
       const saved = await this.write(path, r.text);

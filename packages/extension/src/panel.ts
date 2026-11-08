@@ -1,10 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { ExtToWebview, NodeInfo, RuntimeInfo, SourceEntry } from '@codeframe/core';
-import { detectStyleContext, type StyleContext } from '@codeframe/edit-engine';
 import * as actions from './actions.js';
 import { EditService, type EditOutcome, type StepOutcome } from './edit-service.js';
-import { buildCsp, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml } from './helpers.js';
+import { buildCsp, createStyleContext, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml } from './helpers.js';
 import { snippetReply } from './snippet.js';
 import { SourceIndex } from './source-index.js';
 import type { ExtState, StateService } from './state.js';
@@ -42,7 +41,11 @@ export class CodeframePanel {
   private readonly mapDebounce = debounce(() => void this.sendMap(), MAP_DEBOUNCE_MS);
   private readonly external = new Map<string, string>();
   private readonly edits: EditService;
-  private styleContext: StyleContext | null = null;
+  /** Strategy read once per panel session (R2: no rule files) until its inputs change; BEM per edited file. */
+  private readonly styleContext = createStyleContext(() => {
+    const at = (name: string) => `${this.deps.root.replace(/[\\/]+$/, '')}/${name}`;
+    return { packageJson: this.deps.readSync(at('package.json')), config: this.deps.readSync(at('codeframe.config.json')) };
+  });
   private entries: SourceEntry[] = [];
   private frameKey: string | null = null;
   private interval: ReturnType<typeof setInterval> | undefined;
@@ -68,7 +71,7 @@ export class CodeframePanel {
       readFile: (path) => readDocument(path),
       writeFile: (path, text) => writeDocument(path, text),
       isDirty: (path) => vscode.workspace.textDocuments.some((d) => d.isDirty && actions.samePath(d.uri.fsPath, path)),
-      styleContext: (sample) => (this.styleContext ??= this.detectStyle(sample)),
+      styleContext: (sample) => this.styleContext.get(sample),
       l10n: vscode.l10n,
     });
 
@@ -234,14 +237,8 @@ export class CodeframePanel {
   /** The cached style context is dropped when `package.json` or `codeframe.config.json` changes. */
   private watchStyleInputs(): vscode.Disposable[] {
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.deps.root), '{package.json,codeframe.config.json}'));
-    const reset = () => (this.styleContext = null);
+    const reset = () => this.styleContext.reset();
     return [watcher, watcher.onDidCreate(reset), watcher.onDidChange(reset), watcher.onDidDelete(reset)];
-  }
-
-  /** Once per panel session (R2: no rule files), until its inputs change. `sample` is the template being edited. */
-  private detectStyle(sample: string): StyleContext {
-    const at = (name: string) => `${this.deps.root.replace(/[\\/]+$/, '')}/${name}`;
-    return detectStyleContext({ packageJson: this.deps.readSync(at('package.json')), config: this.deps.readSync(at('codeframe.config.json')) }, sample);
   }
 
   /** Always replies (`snippet` or `snippetError`), so "View code" never stays busy. */

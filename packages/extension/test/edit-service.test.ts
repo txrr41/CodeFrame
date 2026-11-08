@@ -243,7 +243,8 @@ describe('parseWebviewMessage (edit messages)', () => {
   });
   it('rejects empty ids, names and classes, or ones with spaces or quotes', () => {
     for (const id of ['', 'a b', 'a"b', "a'b"]) expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setText', id, text: 'Oi' } })).toBeNull();
-    for (const className of ['', 'a b', 'a"b', "a'b", 'a\tb'])
+    // `'` is allowed in a class name (Tailwind `content-['x']`); the engine refuses it in a single-quoted attribute.
+    for (const className of ['', 'a b', 'a"b', 'a<b', 'a\tb'])
       expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'addClass', id: 'x', className } })).toBeNull();
     for (const name of ['', 'a b', 'a"b', "a'b"]) expect(parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'setProp', id: 'x', name, value: 1 } })).toBeNull();
   });

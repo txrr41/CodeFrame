@@ -1,3 +1,4 @@
+import { detectBem, detectStrategy, type StyleContext, type StyleStrategy } from '@codeframe/edit-engine';
 import { STYLE_PROPS, type EditOp, type PseudoState, type StatusItem, type StyleProp, type StatusLevel, type WebviewToExt } from '@codeframe/core';
 
 /** Pure helpers for the VS Code glue (no `vscode` import, unit tested). */
@@ -108,6 +109,8 @@ const STYLE_SET = new Set<string>(STYLE_PROPS);
 const STATES = new Set(['hover', 'focus', 'active']);
 /** Ids, class names and prop names: non-empty, no whitespace, no quotes. */
 const isToken = (v: unknown): v is string => isStr(v) && /^[^\s"'`]+$/.test(v);
+/** Class names, as the engine takes them (Tailwind's `md:p-4`, `w-[10px]`, `content-['x']`): no whitespace, `"`, `<`, `>` or backtick. */
+const isClassToken = (v: unknown): v is string => isStr(v) && /^[^\s"<>`]+$/.test(v);
 
 /** Validates an edit op and rebuilds it with only the known fields; null when malformed. */
 export function parseEditOp(raw: unknown): EditOp | null {
@@ -125,7 +128,7 @@ export function parseEditOp(raw: unknown): EditOp | null {
     }
     case 'addClass':
     case 'removeClass':
-      return isToken(o.className) ? { kind: o.kind, id, className: o.className } : null;
+      return isClassToken(o.className) ? { kind: o.kind, id, className: o.className } : null;
     case 'setStyle': {
       if (!isStr(o.property) || !STYLE_SET.has(o.property)) return null;
       if (!(o.value === null || isStr(o.value))) return null;
@@ -161,4 +164,21 @@ export function parseWebviewMessage(raw: unknown): WebviewToExt | null {
     default:
       return null;
   }
+}
+
+/**
+ * Style context of the project: the strategy comes from `package.json` / `codeframe.config.json`, read once
+ * until `reset()`; `bem` comes from each sample (the file being edited), never from the first one.
+ */
+export function createStyleContext(readInputs: () => { packageJson: string | null; config: string | null }): {
+  get(sample: string): StyleContext;
+  reset(): void;
+} {
+  let strategy: StyleStrategy | null = null;
+  return {
+    get: (sample) => ({ strategy: (strategy ??= detectStrategy(readInputs())), bem: detectBem(sample) }),
+    reset: () => {
+      strategy = null;
+    },
+  };
 }
