@@ -30,7 +30,7 @@ The plugin only runs in `vite serve`. While the server is up it writes `.codefra
 ## Automated checks
 
 - `npm test`, `npm run typecheck`, `npm run build`.
-- `npm run smoke`: starts the fixture dev server and checks `runtime.json`, `/__codeframe/ping`, `data-cf` ids, `/__codeframe/map`, the map after an edit (on a temporary copy of the fixture) and `runtime.json` removal on stop. It then copies the fixture to the OS temp dir (outside the repository), installs the plugin there by path (`npm install <repo>/packages/vite-plugin`, offline), runs the extension's real probe and map fetch against that server, and loads the page in headless Chrome or Edge inside an iframe to check that the runtime starts and sends a tree with ids (skipped with a notice when no browser is found).
+- `npm run smoke`: starts the fixture dev server and checks `runtime.json`, `/__codeframe/ping`, `data-cf` ids, `/__codeframe/map`, the map after an edit (on a temporary copy of the fixture) and `runtime.json` removal on stop. On a copy it also runs the edit round trip: the extension's real `EditService` (real file I/O) applies `setStyle` padding-top 16px, `setText` and `addClass` to `App.vue`, checks that the file changed only where expected, that the HMR serves it and that the map still points at the right tags, then three `undo` calls restore the file byte for byte. It then copies the fixture to the OS temp dir (outside the repository), installs the plugin there by path (`npm install <repo>/packages/vite-plugin`, offline), runs the extension's real probe and map fetch against that server, and loads the page in headless Chrome or Edge inside an iframe to check that the runtime starts and sends a tree with ids (skipped with a notice when no browser is found).
 - `npm run test:e2e -w codeframe`: extension tests inside VS Code (CI runs it under `xvfb-run` on Linux).
 
 ## Manual check
@@ -47,6 +47,18 @@ Needs a human in front of VS Code.
 6. "Ver código" shows the right snippet.
 7. "Abrir no editor" opens the file at the right line.
 8. Stop the server: Codeframe shows the stopped screen with "Rodar npm run dev".
+
+### Phase 2 manual check (editing)
+
+In `fixtures/vue-vite` with the dev server running:
+
+1. Editar mode: select the `<h1>`, change Padding top to 16 in the panel. The page updates and a `<style scoped>` rule appears in `App.vue`.
+2. Double-click the "Static text" paragraph, type a new text and press Enter (or click away). `App.vue` changes only that text. Esc cancels.
+3. Ctrl+Z undoes the last edit in the file and on the page; Ctrl+Shift+Z redoes it.
+4. Select an `<li>` of the `v-for`: the panel warns that the element repeats and asks before editing.
+5. Select the `<button>` inside `BaseButton`: its text comes from the `label` prop, so the panel offers "Editar na origem" (jumps to `label="Click"` in `App.vue`).
+6. Type something in `App.vue` without saving, then edit from the panel: the edit is refused because the file has unsaved changes.
+7. With a component used 7 times, editing inside it asks "Isto muda os 7 usos" before applying.
 
 ### Passe (Laravel + Inertia)
 

@@ -3,6 +3,8 @@
 //
 // 1. checkMain:    the fixture in the repo; the extension's REAL probe() and fetchMap() against it.
 // 2. checkHmr:     a copy of the fixture; the map follows template edits.
+//    checkEdit:    a copy of the fixture; the extension's REAL EditService (real file I/O) edits App.vue
+//                  (style, text, class), the HMR and map are checked after each, then undo restores it.
 // 3. checkOutside: a copy of the fixture in the OS temp dir (outside the repo) with the plugin
 //                  installed by path, as a user would; real probe/map, then the page is loaded in
 //                  headless Chrome/Edge inside an iframe to check the runtime starts and sends ids.
@@ -92,6 +94,37 @@ async function loadExtensionClient(dir) {
     bundle: true,
     platform: 'node',
     format: 'esm',
+    outfile,
+    logLevel: 'error',
+  });
+  return import(pathToFileURL(outfile).href);
+}
+
+/** The extension's real EditService (packages/extension/src/edit-service.ts) and the engine's style detection, bundled for Node. */
+async function loadEditService(dir) {
+  const outfile = join(dir, 'edit-service.cjs');
+  // @vue/compiler-sfc (inside the engine) require()s ~40 optional template engines that are never used: leave the missing ones external.
+  const optionalSfcEngines = {
+    name: 'vue-sfc-optional-engines',
+    setup(b) {
+      b.onResolve({ filter: /^[^./]/ }, async (args) => {
+        if (args.pluginData?.inner || !/[\\/]@vue[\\/]compiler-sfc[\\/]/.test(args.importer)) return undefined;
+        const r = await b.resolve(args.path, { kind: args.kind, importer: args.importer, resolveDir: args.resolveDir, pluginData: { inner: true } });
+        return r.errors.length > 0 ? { path: args.path, external: true } : { path: r.path, external: r.external, namespace: r.namespace, sideEffects: r.sideEffects };
+      });
+    },
+  };
+  await build({
+    plugins: [optionalSfcEngines],
+    format: 'cjs',
+    stdin: {
+      contents: "export { EditService } from './edit-service.ts'; export { detectStyleContext } from '@codeframe/edit-engine';",
+      resolveDir: join(repo, 'packages', 'extension', 'src'),
+      sourcefile: 'entry.ts',
+      loader: 'ts',
+    },
+    bundle: true,
+    platform: 'node',
     outfile,
     logLevel: 'error',
   });
@@ -188,6 +221,128 @@ async function checkHmr() {
     const lines = (es) => JSON.stringify(es.map((e) => e.line).sort((a, b) => a - b));
     assert.notEqual(lines(after), lines(before), 'line numbers did not change');
     log(`HMR: map updated after edit (${before.length} -> ${after.length} entries, no stale ones)`);
+  } finally {
+    try {
+      if (server) await stop(server);
+    } finally {
+      rmDir(tmpBase);
+    }
+  }
+}
+
+const lineCount = (t) => t.split('\n').length;
+/** Lines of `after` that are not in `before` (as a multiset): what an edit added. */
+function addedLines(before, after) {
+  const pool = new Map();
+  for (const l of before.split('\n')) pool.set(l, (pool.get(l) ?? 0) + 1);
+  const added = [];
+  for (const l of after.split('\n')) {
+    if (pool.get(l)) pool.set(l, pool.get(l) - 1);
+    else added.push(l);
+  }
+  return added;
+}
+
+/** The real EditService with real file I/O on a copy: edit, wait for the HMR, re-check the map, undo. */
+async function checkEdit(client, editLib) {
+  let server;
+  try {
+    rmDir(tmpBase);
+    const root = join(tmpBase, 'vue-vite');
+    cpSync(fixture, root, { recursive: true, filter: (src) => !src.includes('.codeframe') });
+    const cfg = join(root, 'vite.config.ts');
+    writeFileSync(cfg, readFileSync(cfg, 'utf8').replace('../../packages/vite-plugin/src/index.ts', pluginPath));
+
+    let info;
+    ({ server, info } = await start(root));
+    await get(info, '/src/App.vue');
+    const appFile = join(root, 'src', 'App.vue');
+    const original = readFileSync(appFile, 'utf8');
+
+    const { probe } = await probeLikeTheExtension(client, root);
+    let map = await client.fetchMap(probe.runtime, fetch);
+    const refreshMap = async () => {
+      await get(info, '/src/App.vue');
+      map = await client.fetchMap(probe.runtime, fetch);
+    };
+    const service = new editLib.EditService({
+      root,
+      entry: (id) => map.find((e) => e.id === id),
+      refreshMap,
+      readFile: async (p) => readFileSync(p, 'utf8'),
+      writeFile: async (p, text) => {
+        writeFileSync(p, text);
+        return readFileSync(p, 'utf8');
+      },
+      isDirty: () => false,
+      styleContext: (sample) => editLib.detectStyleContext({ packageJson: readFileSync(join(root, 'package.json'), 'utf8'), config: null }, sample),
+      l10n: { t: (m, ...a) => m.replace(/\{(\d+)\}/g, (_, i) => String(a[Number(i)])) },
+    });
+
+    const appEntriesNow = () => map.filter((e) => toSlashes(e.file).endsWith('src/App.vue'));
+    const find = (tag) => {
+      const e = appEntriesNow().find((x) => x.tag === tag);
+      assert.ok(e, `map has no <${tag}> in App.vue`);
+      return e;
+    };
+    const tagsOf = () => appEntriesNow().map((e) => e.tag).sort().join(',');
+    const baseTags = tagsOf();
+    const lineOf = (text, needle) => text.split('\n').findIndex((l) => l.includes(needle)) + 1;
+
+    /** Runs one edit, waits for the HMR to serve it, re-fetches the map and returns the file before and after. */
+    const run = async (what, fn, served) => {
+      const before = readFileSync(appFile, 'utf8');
+      const r = await withTimeout(fn(), 15000, what);
+      assert.deepEqual(r, { ok: true }, `${what}: ${JSON.stringify(r)}`);
+      const after = readFileSync(appFile, 'utf8');
+      assert.notEqual(after, before, `${what}: the file did not change`);
+      await sleep(300); // let the watcher see the write before polling the module
+      await waitFor(async () => (await (await get(info, '/src/App.vue')).text()).includes(served), `HMR to serve the ${what} edit`);
+      map = await client.fetchMap(probe.runtime, fetch);
+      assert.equal(tagsOf(), baseTags, `${what}: the map lost or gained elements`);
+      return { before, after };
+    };
+
+    // 1. setStyle padding-top on the <h1>
+    let step = await run('setStyle', () => service.edit({ kind: 'setStyle', id: find('h1').id, property: 'padding-top', value: '16px', state: null }), 'app-h1');
+    const expectedStyle = `${original.replace("<h1>", "<h1 class=\"app-h1\">")}
+<style scoped>
+.app-h1 {
+  padding-top: 16px;
+}
+</style>
+`;
+    assert.equal(step.after, expectedStyle, 'setStyle: the file differs from the expected output (only the <h1> and a new style block)');
+    assert.ok(step.after.includes('<p>Static text</p>') && step.after.includes('<BaseButton label="Click" />'), 'setStyle touched other elements');
+    assert.equal(find('h1').line, lineOf(step.after, '<h1'), 'setStyle: the map does not point at the <h1> line');
+    log('edit: setStyle padding-top 16px changed only the <h1> and its style; HMR served it; the map still points at the right tags');
+
+    // 2. setText on the static <p>
+    step = await run('setText', () => service.edit({ kind: 'setText', id: find('p').id, text: 'Changed by smoke' }), 'Changed by smoke');
+    assert.ok(step.after.includes('<p>Changed by smoke</p>') && !step.after.includes('Static text'), 'setText: wrong result');
+    assert.equal(lineCount(step.after), lineCount(step.before), 'setText changed the line count');
+    assert.equal(addedLines(step.before, step.after).length, 1, 'setText changed more than one line');
+    assert.equal(find('p').line, lineOf(step.after, '<p'), 'setText: the map does not point at the <p> line');
+    log('edit: setText changed only the text of the <p>');
+
+    // 3. addClass on the <p>
+    step = await run('addClass', () => service.edit({ kind: 'addClass', id: find('p').id, className: 'smoke-note' }), 'smoke-note');
+    assert.match(step.after, /<p class="smoke-note">Changed by smoke<\/p>/, 'addClass: wrong result');
+    assert.equal(addedLines(step.before, step.after).length, 1, 'addClass changed more than one line');
+    assert.equal(find('p').line, lineOf(step.after, '<p'), 'addClass: the map does not point at the <p> line');
+    log('edit: addClass changed only the <p> opening tag');
+
+    // Three undos restore the original, byte for byte.
+    for (const name of ['addClass', 'setText', 'setStyle']) {
+      const u = await withTimeout(service.undo(), 15000, `undo ${name}`);
+      assert.deepEqual(u, { ok: true }, `undo ${name}: ${JSON.stringify(u)}`);
+    }
+    assert.equal(readFileSync(appFile, 'utf8'), original, 'undo did not restore App.vue byte for byte');
+    await waitFor(async () => !(await (await get(info, '/src/App.vue')).text()).includes('smoke-note'), 'HMR to serve the undone file');
+    await refreshMap();
+    assert.equal(tagsOf(), baseTags, 'undo: the map changed');
+    assert.equal(find('h1').line, lineOf(original, '<h1'), 'undo: the map does not point at the original <h1> line');
+    log('edit: three undos restored App.vue byte for byte and the map matches the original');
   } finally {
     try {
       if (server) await stop(server);
@@ -443,6 +598,7 @@ try {
   const client = await loadExtensionClient(clientDir);
   await checkMain(client);
   await checkHmr();
+  await checkEdit(client, await loadEditService(clientDir));
   await checkOutside(client);
   console.log('smoke passed');
   clearTimeout(watchdog);

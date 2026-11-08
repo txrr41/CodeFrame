@@ -4,7 +4,15 @@ Codeframe is a VS Code extension that shows your running Vue site on a Figma-lik
 
 ## Status
 
-Phase 1 (foundation), pre-release. The extension can display the running site, switch between a browse mode (links work) and an edit mode (clicking selects), and show the source location of the selected element. Editing is not implemented yet. Nothing is published to the VS Code Marketplace or npm.
+Phase 2 (editing), pre-release. The extension can display the running site, switch between a browse mode (links work) and an edit mode (clicking selects), and show the source location of the selected element. Edits are written to your source files. Nothing is published to the VS Code Marketplace or npm.
+
+## What phase 2 does
+
+- Edit styles from a panel (spacing, size, layout, color, typography, borders). The change is written to the file following the project's style strategy: Vuetify utility classes, Tailwind classes, a scoped style block, or inline style.
+- Edit static text by double-clicking it on the canvas, and change classes and props.
+- Undo and redo (Ctrl+Z, Ctrl+Shift+Z) restore the files exactly.
+- Safety checks: elements rendered by `v-for` or `v-if`, text that comes from a prop (offers to edit at the source) and components used in many places (asks before changing all uses) get a warning first. Files with unsaved changes are never touched.
+- Every edit goes through the edit engine, which only changes the span it needs, and is verified end to end by `npm run smoke`.
 
 ## Try it from source
 

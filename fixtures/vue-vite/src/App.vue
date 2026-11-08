@@ -1,6 +1,10 @@
 <template>
   <main>
     <h1>Hello</h1>
+    <p>Static text</p>
+    <ul>
+      <li v-for="n in 3" :key="n">Item {{ n }}</li>
+    </ul>
     <BaseButton label="Click" />
   </main>
 </template>
