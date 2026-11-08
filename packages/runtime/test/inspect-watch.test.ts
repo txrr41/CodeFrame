@@ -69,3 +69,36 @@ it('stops observing when the selection changes or on navigate', async () => {
   await vi.advanceTimersByTimeAsync(150);
   expect(inspected()).toHaveLength(2);
 });
+
+it('keeps watching when cf:selectByKey echoes the inspected key', async () => {
+  env.post({ type: 'cf:selectByKey', key: KEY });
+  para().setAttribute('class', 'echo');
+  await vi.advanceTimersByTimeAsync(150);
+  expect(inspected()).toHaveLength(2);
+});
+
+it('keeps a forced state when cf:selectByKey echoes the same key', () => {
+  env.post({ type: 'cf:forceState', key: KEY, state: 'hover' });
+  env.post({ type: 'cf:selectByKey', key: KEY });
+  expect(para().hasAttribute('data-cf-force-hover')).toBe(true);
+  env.post({ type: 'cf:selectByKey', key: 'otheraaa#0' });
+  expect(para().hasAttribute('data-cf-force-hover')).toBe(false);
+});
+
+it('re-sends the element that now has the key, after a re-render replaced it', async () => {
+  para().setAttribute('class', 'old');
+  const fresh = document.createElement('p');
+  fresh.setAttribute('data-cf', 'paraaaaa');
+  fresh.className = 'fresh';
+  para().replaceWith(fresh);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(inspected()).toHaveLength(2);
+  expect(inspected()[1]).toEqual(expect.objectContaining({ key: KEY, data: expect.objectContaining({ classes: ['fresh'] }) }));
+});
+
+it('skips the re-send when the element is gone', async () => {
+  para().setAttribute('class', 'old');
+  para().remove();
+  await vi.advanceTimersByTimeAsync(150);
+  expect(inspected()).toHaveLength(1);
+});

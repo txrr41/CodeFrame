@@ -32,7 +32,8 @@ function rectOf(el: Element): Rect | null {
 export function createPicker(
   win: Window,
   bridge: Bridge,
-  onSelectionChange?: () => void,
+  /** Called with the newly selected key (null when nothing is selected), even when it did not change. */
+  onSelectionChange?: (key: string | null) => void,
   /** True when the event target is inside an element being edited in place: the app keeps the event. */
   isEditing?: (target: EventTarget | null) => boolean,
 ): Picker {
@@ -98,7 +99,7 @@ export function createPicker(
     swallow(e);
     selected = track(taggedFrom(e.target));
     sendRect(selected);
-    onSelectionChange?.();
+    onSelectionChange?.(selected?.key ?? null);
     bridge.send({ type: 'cf:select', node: selected ? toRef(selected) : null });
   };
 
@@ -142,7 +143,7 @@ export function createPicker(
       const el = key === null ? null : ([...getKeys()].find(([, k]) => k === key)?.[0] ?? null);
       selected = track(el);
       sendRect(selected);
-      onSelectionChange?.();
+      onSelectionChange?.(selected?.key ?? null);
     },
     keyOf: (el) => getKeys().get(el) ?? null,
     elementByKey: (key) => [...getKeys()].find(([, k]) => k === key)?.[0] ?? null,

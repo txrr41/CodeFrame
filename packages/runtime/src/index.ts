@@ -55,8 +55,19 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
   };
 
   const sendInspected = (key: string, el: Element) => bridge.send({ type: 'cf:inspected', key, data: inspect(el) });
+  /** Key whose pseudo state is forced, or null. */
+  let forcedKey: string | null = null;
+  const releaseForced = () => {
+    forcedKey = null;
+    forceState(win.document, null, null);
+  };
   const inspectWatcher = createInspectWatcher(win.document, (key, el) => {
-    if (bridge.getMode() === 'edit') sendInspected(key, el);
+    if (bridge.getMode() !== 'edit') return;
+    // A re-render may have replaced the element: inspect the one that has the key now, if any.
+    const current = picker?.elementByKey(key) ?? null;
+    if (!current?.isConnected) return;
+    sendInspected(key, current);
+    if (current !== el) inspectWatcher.watch(key, current);
   });
 
   const bridge = createBridge(win, opts.token, {
@@ -68,7 +79,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
         textEditor?.cancel();
         picker?.clearHover();
         inspectWatcher.stop();
-        forceState(win.document, null, null);
+        releaseForced();
       }
     },
     onInspect: (key) => {
@@ -79,6 +90,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     },
     onForceState: (key, state) => {
       const el = key === null ? null : (picker?.elementByKey(key) ?? null);
+      forcedKey = el && state ? key : null;
       forceState(win.document, el, state);
     },
   });
@@ -86,10 +98,11 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
   picker = createPicker(
     win,
     bridge,
-    () => {
-      // A new selection: release the forced state and stop re-inspecting the old element.
-      forceState(win.document, null, null);
-      inspectWatcher.stop();
+    (key) => {
+      // A new selection releases the forced state and stops re-inspecting the old element. The host
+      // echoes every selection back with cf:selectByKey: the same key again changes nothing.
+      if (key !== forcedKey) releaseForced();
+      if (key !== inspectWatcher.key()) inspectWatcher.stop();
     },
     (t) => textEditor!.isEditing(t),
   );

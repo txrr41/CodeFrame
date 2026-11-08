@@ -8,7 +8,12 @@ function isOwnMutation(r: MutationRecord): boolean {
   return nodes.length > 0 && nodes.every((n) => n instanceof Element && n.hasAttribute(FORCE_MARK));
 }
 
-export type InspectWatcher = { watch(key: string, el: Element): void; stop(): void };
+export type InspectWatcher = {
+  watch(key: string, el: Element): void;
+  stop(): void;
+  /** Key being watched, or null. */
+  key(): string | null;
+};
 
 /**
  * While an element is inspected, any change that can alter what the panel shows (its attributes,
@@ -19,10 +24,12 @@ export type InspectWatcher = { watch(key: string, el: Element): void; stop(): vo
 export function createInspectWatcher(doc: Document, resend: (key: string, el: Element) => void, delay = 100): InspectWatcher {
   let observer: MutationObserver | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let watched: string | null = null;
 
   const stop = () => {
     observer?.disconnect();
     observer = undefined;
+    watched = null;
     clearTimeout(timer);
     timer = undefined;
   };
@@ -30,6 +37,7 @@ export function createInspectWatcher(doc: Document, resend: (key: string, el: El
   return {
     watch(key, el) {
       stop();
+      watched = key;
       observer = new MutationObserver((records) => {
         if (records.every(isOwnMutation)) return;
         clearTimeout(timer);
@@ -43,5 +51,6 @@ export function createInspectWatcher(doc: Document, resend: (key: string, el: El
       observer.observe(doc.head, opts);
     },
     stop,
+    key: () => watched,
   };
 }
