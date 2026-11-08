@@ -414,11 +414,79 @@ function setInline(ms: MagicString, loc: Located, property: StyleProp, value: st
 }
 
 // ---------------------------------------------------------------------------------------------
+// The element's own rule
+
+/** Shorthands that also set `property`. */
+function shorthandsOf(property: StyleProp): string[] {
+  const m = /^(margin|padding)-/.exec(property);
+  if (m) return [m[1]];
+  if (property === 'row-gap' || property === 'column-gap') return ['gap'];
+  if (/^border-.*-radius$/.test(property)) return ['border-radius'];
+  const side = /^border-(top|right|bottom|left)-width$/.exec(property);
+  if (side) return ['border-width', `border-${side[1]}`, 'border'];
+  if (property === 'border-style' || property === 'border-color') return ['border'];
+  if (/^font-|^line-height$/.test(property)) return ['font'];
+  if (property === 'flex-direction' || property === 'flex-wrap') return ['flex-flow', 'flex'];
+  if (/^grid-template-/.test(property)) return ['grid-template', 'grid'];
+  if (property === 'background-color') return ['background'];
+  return [];
+}
+
+type OwnRule = { className: string; exact: boolean } | { shared: true };
+
+/**
+ * A rule `.<class>` (`:state`) in the scoped block for one of the element's static classes:
+ * - one that declares `property` (or a shorthand of it), when only this element uses the class;
+ * - else, with BEM, the element's own `block__element` rule (only this element uses the class);
+ * - `shared`: such a declaring rule exists, but its class is on other elements too.
+ */
+function ownRule(source: string, sfc: Sfc, b: Block, node: AstNode, ctx: StyleContext, state: PseudoState | null, property: StyleProp): OwnRule | null {
+  const classes = staticClasses(node);
+  if (classes.length === 0) return null;
+  const uses = new Map<string, number>();
+  walk(sfc.templateAst, (n) => {
+    for (const c of new Set(staticClasses(n))) uses.set(c, (uses.get(c) ?? 0) + 1);
+  });
+  const rules = scanRules(source, b.from, b.to, b.lineComments);
+  const props = [property, ...shorthandsOf(property)];
+  let shared = false;
+  for (const c of classes) {
+    const sel = selectorFor(c, state);
+    const decls = rules.filter((r) => r.selector === sel).flatMap((r) => scanDecls(source, r, b.lineComments).decls);
+    if (!decls.some((d) => props.includes(d.prop))) continue;
+    if (uses.get(c) === 1) return { className: c, exact: decls.some((d) => d.prop === property) };
+    shared = true;
+  }
+  if (ctx.bem) {
+    const bem = classes.find((c) => c.includes('__') && uses.get(c) === 1 && rules.some((r) => r.selector === `.${c}`));
+    if (bem) return { className: bem, exact: false };
+  }
+  return shared ? { shared: true } : null;
+}
+
+/** Quotes closed and parentheses matched (outside quotes); anything else would run into the next declaration. */
+function balanced(value: string): boolean {
+  let quote: string | null = null;
+  let depth = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(') depth++;
+    else if (ch === ')' && --depth < 0) return false;
+  }
+  return quote === null && depth === 0;
+}
 
 export function applyStyle(source: string, entry: SourceEntry, op: StyleOp, ctx: StyleContext, fileBase: string): EditResult {
   const { property, state } = op;
   const value = op.value === null ? null : op.value.trim();
-  if (value !== null && (value === '' || /[;{}<>\r\n]|\/\*|\*\//.test(value))) return fail('unsupported');
+  if (value !== null && (value === '' || /[;{}<>\r\n]|\/\*|\*\//.test(value) || !balanced(value))) return fail('unsupported');
   const loc = locate(source, entry);
   if ('fail' in loc) return fail(loc.fail);
   const ms = new MagicString(source);
@@ -439,10 +507,29 @@ export function applyStyle(source: string, entry: SourceEntry, op: StyleOp, ctx:
   let removeUtilities: string[] = [];
   const abbr = spacingAbbr(property);
   const strategy = ctx.strategy;
-  if (abbr && (strategy === 'tailwind' || (strategy === 'vuetify' && !state))) {
-    const re = utilityMatcher(strategy, abbr, state);
-    removeUtilities = staticClasses(node).filter((c) => re.test(c));
-    const cls = value === null ? null : utilityClass(strategy, abbr, value, state);
+  const usesUtilities = !!abbr && (strategy === 'tailwind' || (strategy === 'vuetify' && !state));
+  if (usesUtilities) removeUtilities = staticClasses(node).filter((c) => utilityMatcher(strategy as 'vuetify' | 'tailwind', abbr!, state).test(c));
+
+  // The element's own rule (spec 7.6 "Estilo herdado"): a utility or a new class would lose to it, or
+  // duplicate a BEM element rule. A generated class already in place keeps its own path below.
+  const own = !generated && block ? ownRule(source, sfc, block, node, ctx, state, property) : null;
+  if (own && 'className' in own) {
+    if (value === null) {
+      if (own.exact) {
+        removeDecl(ms, source, block!, own.className, state, property);
+        return { ok: true, text: ms.toString() };
+      }
+    } else {
+      rewriteClasses(ms, loc, removeUtilities, null);
+      setDecl(ms, loc, block, own.className, state, property, value);
+      return { ok: true, text: ms.toString() };
+    }
+  }
+
+  // A rule of a class shared with other elements declares the property: a utility would lose to it
+  // (Vuetify 4 / Tailwind 4 layers); the generated class below comes later in the block and wins.
+  if (usesUtilities && !(own && 'shared' in own && value !== null)) {
+    const cls = value === null ? null : utilityClass(strategy as 'vuetify' | 'tailwind', abbr!, value, state);
     if (value === null || cls) {
       // A scoped declaration for the same property would fight with the utility.
       const unused = !!generated && !!block && removeDecl(ms, source, block, generated, state, property);

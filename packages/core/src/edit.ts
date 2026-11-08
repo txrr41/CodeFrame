@@ -67,7 +67,11 @@ export type EditFailure =
 export type NodeInfo = {
   tag: string;
   isComponent: boolean;
-  text: { source: 'static' | 'interpolation' | 'mixed' | 'none'; value: string | null; expression: string | null };
+  /**
+   * `elements`: only element, `<slot>` or comment children (no text of its own to replace);
+   * `none`: no children at all.
+   */
+  text: { source: 'static' | 'interpolation' | 'mixed' | 'elements' | 'none'; value: string | null; expression: string | null };
   attrs: { name: string; value: string | null; bound: boolean }[];
   staticClasses: string[];
   dynamicClass: boolean;

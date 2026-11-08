@@ -23,6 +23,7 @@ export type Located = { node: ElementNode; source: string; eol: '\n' | '\r\n'; i
 
 const ELEMENT = 1;
 const TEXT = 2;
+const COMMENT = 3;
 const INTERPOLATION = 5;
 const ATTRIBUTE = 6;
 const DIRECTIVE = 7;
@@ -74,8 +75,15 @@ export function describeNode(source: string, entry: SourceEntry): NodeInfo | nul
   const children = node.children ?? [];
   const texts = children.filter((c) => c.type === TEXT);
   const interps = children.filter((c) => c.type === INTERPOLATION);
+  // Elements, <slot> and comments are never overwritten by a text edit.
+  const others = children.filter((c) => c.type === ELEMENT || c.type === COMMENT);
+  const blank = (c: AstNode) => c.type === TEXT && String(c.content ?? '').trim() === '';
   let text: NodeInfo['text'];
-  if (interps.length === 0 && texts.length === 0) text = { source: 'none', value: null, expression: null };
+  if (children.length === 0) text = { source: 'none', value: null, expression: null };
+  else if (others.length > 0) {
+    const onlyOthers = interps.length === 0 && texts.every(blank);
+    text = { source: onlyOthers ? 'elements' : 'mixed', value: null, expression: null };
+  } else if (interps.length === 0 && texts.length === 0) text = { source: 'none', value: null, expression: null };
   else if (interps.length === 0 && children.every((c) => c.type === TEXT)) {
     text = { source: 'static', value: texts.map((t) => (t.content as string) ?? '').join(''), expression: null };
   } else if (children.every((c) => c.type === TEXT || c.type === INTERPOLATION) && texts.every((t) => String(t.content ?? '').trim() === '') && interps.length === 1) {

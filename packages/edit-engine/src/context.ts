@@ -21,20 +21,25 @@ function hasDependency(pkg: Record<string, unknown> | null, name: string): boole
   });
 }
 
-/**
- * `codeframe.config.json` (`styleStrategy`) wins; otherwise vuetify, then tailwind, then scoped.
- * `inline` is only ever chosen by the config. `bem`: the sample template has a class with `__`.
- */
-export function detectStyleContext(files: { packageJson: string | null; config: string | null }, sampleTemplate: string | null): StyleContext {
+/** `codeframe.config.json` (`styleStrategy`) wins; otherwise vuetify, then tailwind, then scoped. `inline` is only ever chosen by the config. */
+export function detectStrategy(files: { packageJson: string | null; config: string | null }): StyleStrategy {
   const configured = parseJson(files.config)?.styleStrategy;
   const pkg = parseJson(files.packageJson);
-  const strategy: StyleStrategy = STRATEGIES.includes(configured as StyleStrategy)
+  return STRATEGIES.includes(configured as StyleStrategy)
     ? (configured as StyleStrategy)
     : hasDependency(pkg, 'vuetify')
       ? 'vuetify'
       : hasDependency(pkg, 'tailwindcss')
         ? 'tailwind'
         : 'scoped';
-  const bem = sampleTemplate !== null && /(?:^|[\s<])class\s*=\s*(["'])[^"']*[\w-]__[\w-][^"']*\1/.test(sampleTemplate);
-  return { strategy, bem };
+}
+
+/** The template has a class with `__` (BEM). Computed per file. */
+export function detectBem(sampleTemplate: string | null): boolean {
+  return sampleTemplate !== null && /(?:^|[\s<])class\s*=\s*(["'])[^"']*[\w-]__[\w-][^"']*\1/.test(sampleTemplate);
+}
+
+/** Strategy of the project and `bem` of the sample template. */
+export function detectStyleContext(files: { packageJson: string | null; config: string | null }, sampleTemplate: string | null): StyleContext {
+  return { strategy: detectStrategy(files), bem: detectBem(sampleTemplate) };
 }

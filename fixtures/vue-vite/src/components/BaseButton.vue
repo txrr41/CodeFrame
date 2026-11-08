@@ -1,7 +1,3 @@
 <template>
-  <button type="button">{{ label }}</button>
+  <button type="button" class="base-button"><slot /></button>
 </template>
-
-<script setup lang="ts">
-defineProps<{ label: string }>();
-</script>

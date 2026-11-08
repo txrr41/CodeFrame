@@ -322,7 +322,7 @@ async function checkEdit(client, editLib) {
 </style>
 `;
     assert.equal(step.after, expectedStyle, 'setStyle: the file differs from the expected output (only the <h1> and a new style block)');
-    assert.ok(step.after.includes('<p>Static text</p>') && step.after.includes('<BaseButton label="Click" />'), 'setStyle touched other elements');
+    assert.ok(step.after.includes('<p>Static text</p>') && step.after.includes('<BaseButton>Click</BaseButton>'), 'setStyle touched other elements');
     assert.equal(find('h1').line, lineOf(step.after, '<h1'), 'setStyle: the map does not point at the <h1> line');
     log('edit: setStyle padding-top 16px changed only the <h1> and its style; HMR served it; the map still points at the right tags');
 

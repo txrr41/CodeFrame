@@ -6,7 +6,11 @@ export type EditResult = { ok: true; text: string } | { ok: false; reason: EditF
 
 const ATTRIBUTE = 6;
 const DIRECTIVE = 7;
-const CLASS_RE = /^-?[_a-zA-Z][_a-zA-Z0-9-]*$/;
+/**
+ * Any token a class attribute can hold (Tailwind's `md:p-4`, `w-[10px]`, `content-['x']`): no whitespace,
+ * `"`, `<`, `>` or backtick. `'` is checked against the attribute's quotes in `applyNodeOp`.
+ */
+const CLASS_RE = /^[^\s"<>`]+$/;
 
 export const fail = (reason: EditFailure, detail: string | null = null): EditResult => ({ ok: false, reason, detail });
 
@@ -65,6 +69,7 @@ function setText(ms: MagicString, loc: Located, entry: SourceEntry, text: string
   const info = describeNode(source, entry)!;
   if (info.text.source === 'interpolation') return fail('dynamic', info.text.expression);
   if (info.text.source === 'mixed') return fail('unsupported');
+  if (info.text.source === 'elements') return fail('unsupported', 'elements');
   const t = tagInfo(loc);
   const escaped = escapeText(text);
   if (t.selfClosing) {
@@ -84,14 +89,22 @@ function setText(ms: MagicString, loc: Located, entry: SourceEntry, text: string
 }
 
 const camel = (n: string) => n.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
-const PROP_RE = /^[A-Za-z_][\w.:-]*$/;
+/** Plain attribute names only: no directive (`v-`), argument (`:`) or modifier (`.`). */
+const PROP_RE = /^[A-Za-z_][\w-]*$/;
+/** `onClick`, `on-click` and DOM handler attributes such as `onclick`, `onkeydown`. */
+const EVENT_RE =
+  /^on(click|dblclick|auxclick|contextmenu|input|beforeinput|change|submit|reset|invalid|select|focus|focusin|focusout|blur|key\w*|mouse\w*|pointer\w*|touch\w*|drag\w*|drop|wheel|scroll|load|error|abort|resize|copy|cut|paste|animation\w*|transition\w*|toggle)$/i;
+
+function isPropName(name: string): boolean {
+  return PROP_RE.test(name) && !/^v-/i.test(name) && !/^on[A-Z]/.test(camel(name)) && !EVENT_RE.test(name);
+}
 
 function attrName(p: AstNode): string {
   return p.type === ATTRIBUTE ? (p.name ?? '') : (p.arg?.content ?? '');
 }
 
 function setProp(ms: MagicString, loc: Located, name: string, value: string | number | boolean | null): EditResult | null {
-  if (!PROP_RE.test(name)) return fail('unsupported');
+  if (!isPropName(name)) return fail('unsupported');
   const key = camel(name);
   const props = loc.node.props ?? [];
   const matches = props.filter(
@@ -191,7 +204,14 @@ function editClass(ms: MagicString, loc: Located, className: string, add: boolea
 export function applyNodeOp(source: string, entry: SourceEntry, op: Exclude<EditOp, { kind: 'setStyle' }>): EditResult {
   const loc = locate(source, entry);
   if ('fail' in loc) return fail(loc.fail);
-  if ((op.kind === 'addClass' || op.kind === 'removeClass') && !CLASS_RE.test(op.className)) return fail('unsupported');
+  if (op.kind === 'addClass' || op.kind === 'removeClass') {
+    if (!CLASS_RE.test(op.className)) return fail('unsupported');
+    const c = classAttr(loc);
+    // A `'` would close a single-quoted attribute.
+    if (op.className.includes("'") && c?.quoted && c.attr.loc.source.endsWith("'")) return fail('unsupported');
+    // Only a token of the static class attribute can be removed (not Vuetify's, :class or fall-through ones).
+    if (op.kind === 'removeClass' && !(c?.value ?? '').split(/\s+/).includes(op.className)) return fail('notFound');
+  }
   const ms = new MagicString(source);
   let err: EditResult | null = null;
   if (op.kind === 'setText') err = setText(ms, loc, entry, op.text);
