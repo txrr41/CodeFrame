@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as vscode from 'vscode';
-import { files as fsFiles, resetStub, textDocuments as stubDocs, Uri, window, type FakeTerminal } from './vscode-stub.js';
+import { files as fsFiles, resetStub, settings, textDocuments as stubDocs, Uri, window, type FakeTerminal } from './vscode-stub.js';
 import { applySessionFix, copyPath, installPlugin, openInEditor, pickDevCommand, ProposalProvider, runDev } from '../src/actions.js';
 
 const root = '/work/app';
@@ -93,14 +93,104 @@ describe('openInEditor / copyPath', () => {
 });
 
 describe('installPlugin', () => {
-  it('only explains the manual install and copies the command on request', async () => {
+  const config = "import vue from '@vitejs/plugin-vue';\nexport default {\n  plugins: [vue()],\n};\n";
+  const passe = "import { defineConfig, lazyPlugins } from 'vite-plus';\nexport default defineConfig({ plugins: lazyPlugins(() => []) });\n";
+
+  it('falls back to the manual instructions (with Copy) when there is no vite config', async () => {
     window.showInformationMessage.mockResolvedValueOnce('Copy');
-    await installPlugin();
+    expect(await installPlugin(root, new ProposalProvider())).toBe(false);
     const [msg] = window.showInformationMessage.mock.calls[0] as [string];
     expect(msg).toContain('npm install -D @codeframe/vite-plugin');
     expect(msg).toContain('codeframe()');
     expect(vscode.env.clipboard.writeText).toHaveBeenCalledWith('npm install -D @codeframe/vite-plugin');
     expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the manual instructions for a config it cannot patch (Passe lazyPlugins)', async () => {
+    fsFiles.set('/work/app/vite.config.ts', passe);
+    await installPlugin(root, new ProposalProvider());
+    expect(window.showInformationMessage).toHaveBeenCalledTimes(1);
+    expect(executeCalls().some((c) => c[0] === 'vscode.diff')).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+    expect(window.createTerminal).not.toHaveBeenCalled();
+  });
+
+  it('says so when the plugin is already in the config', async () => {
+    fsFiles.set('/work/app/vite.config.ts', "import codeframe from '@codeframe/vite-plugin';\nexport default { plugins: [codeframe()] };\n");
+    expect(await installPlugin(root, new ProposalProvider())).toBe(false);
+    expect(window.showInformationMessage).toHaveBeenCalledTimes(1);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('shows the diff, asks with a modal, writes the config and types the command by lockfile', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    fsFiles.set('/work/app/pnpm-lock.yaml', '');
+    const proposals = new ProposalProvider();
+    window.showWarningMessage.mockResolvedValueOnce('Install');
+    expect(await installPlugin(root, proposals)).toBe(true);
+    const diff = executeCalls().find((c) => c[0] === 'vscode.diff')!;
+    expect((diff[1] as Uri).path).toBe('/work/app/vite.config.ts');
+    expect(proposals.provideTextDocumentContent(diff[2] as never)).toContain('codeframe()');
+    const [question, opts] = window.showWarningMessage.mock.calls[0] as [string, { modal: boolean }];
+    expect(question).toBe('Install the Codeframe plugin?');
+    expect(opts.modal).toBe(true);
+    expect(fsFiles.get('/work/app/vite.config.ts')).toContain('plugins: [vue(), codeframe()]');
+    const t = window.terminals[0] as FakeTerminal;
+    expect(t.name).toBe('Codeframe: install');
+    expect(t.show).toHaveBeenCalled();
+    expect(t.sendText).toHaveBeenCalledWith('pnpm add -D @codeframe/vite-plugin');
+  });
+
+  it('uses the codeframe.pluginSource setting in the import and the command', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    settings.pluginSource = '@acme/cf';
+    window.showWarningMessage.mockResolvedValueOnce('Install');
+    await installPlugin(root, new ProposalProvider());
+    expect(fsFiles.get('/work/app/vite.config.ts')).toContain("from '@acme/cf'");
+    expect((window.terminals[0] as FakeTerminal).sendText).toHaveBeenCalledWith('npm install -D @acme/cf');
+  });
+
+  it('ignores a plugin source that is not a package name (it would reach a terminal)', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    settings.pluginSource = 'x; rm -rf /';
+    window.showWarningMessage.mockResolvedValueOnce(undefined).mockResolvedValueOnce('Install'); // the first is the invalid-setting notice
+    await installPlugin(root, new ProposalProvider());
+    expect((window.terminals[0] as FakeTerminal).sendText).toHaveBeenCalledWith('npm install -D @codeframe/vite-plugin');
+  });
+
+  it('writes nothing and runs nothing when cancelled', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    expect(await installPlugin(root, new ProposalProvider())).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+    expect(window.createTerminal).not.toHaveBeenCalled();
+  });
+
+  it('refuses while the config has unsaved changes in the editor', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    stubDocs.push({ uri: Uri.file('/work/app/vite.config.ts'), isDirty: true });
+    expect(await installPlugin(root, new ProposalProvider())).toBe(false);
+    expect(window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining('unsaved'));
+    expect(executeCalls().some((c) => c[0] === 'vscode.diff')).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when the config changed while the diff was open', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    window.showWarningMessage.mockImplementationOnce(async () => {
+      fsFiles.set('/work/app/vite.config.ts', 'export default {};\n');
+      return 'Install';
+    });
+    expect(await installPlugin(root, new ProposalProvider())).toBe(false);
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('never types into a busy install terminal: it opens a new one', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    const busy = window.createTerminal({ name: 'Codeframe: install' }) as unknown as FakeTerminal;
+    window.showWarningMessage.mockResolvedValueOnce('Install');
+    await installPlugin(root, new ProposalProvider());
+    expect(busy.sendText).not.toHaveBeenCalled();
+    expect(window.terminals[window.terminals.length - 1]!.sendText).toHaveBeenCalledWith('npm install -D @codeframe/vite-plugin');
   });
 });
 

@@ -187,7 +187,7 @@ export class CodeframePanel {
       case 'runDev':
         return actions.runDev(root, this.deps.readSync);
       case 'installPlugin':
-        return actions.installPlugin();
+        return void (await actions.installPlugin(root, this.deps.proposals));
       case 'applySessionFix':
         if (await actions.applySessionFix(root, this.deps.proposals, this.deps.isTracked, this.deps.state.current?.runtime?.appUrl ?? null)) void this.deps.state.refresh();
         return;

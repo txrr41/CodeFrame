@@ -1,12 +1,13 @@
 import * as vscode from 'vscode';
 import { isSecureAppUrl, proposeSessionFix } from '@codeframe/adapter-laravel-inertia';
 import { resolveInside } from './helpers.js';
+import { DEFAULT_PLUGIN_SOURCE, installCommand, proposeViteConfig, VITE_CONFIG_NAMES } from './install-plugin.js';
 
 /** Reads a file synchronously; null when it does not exist or cannot be read. */
 export type ReadFile = (path: string) => string | null;
 
 export const DEV_TERMINAL = 'Codeframe: dev';
-export const PLUGIN_INSTALL_CMD = 'npm install -D @codeframe/vite-plugin';
+export const INSTALL_TERMINAL = 'Codeframe: install';
 export const PROPOSAL_SCHEME = 'codeframe-proposal';
 
 const join = (root: string, name: string) => `${root.replace(/[\\/]+$/, '')}/${name}`;
@@ -68,14 +69,101 @@ export async function copyPath(entry: { file: string; line: number }): Promise<v
   await vscode.env.clipboard.writeText(`${entry.file}:${entry.line}`);
 }
 
-/** Phase 1: never touches the project. Explains the manual install and offers to copy the command. */
-export async function installPlugin(): Promise<void> {
+/** Manual instructions: what the automatic install falls back to when it cannot patch the config. */
+async function explainManualInstall(command: string): Promise<void> {
   const copy = vscode.l10n.t('Copy');
   const choice = await vscode.window.showInformationMessage(
-    vscode.l10n.t('Install the Codeframe Vite plugin: run "{0}", then import codeframe from "@codeframe/vite-plugin" and add codeframe() to the plugins in vite.config.', PLUGIN_INSTALL_CMD),
+    vscode.l10n.t('Install the Codeframe Vite plugin: run "{0}", then import codeframe from "@codeframe/vite-plugin" and add codeframe() to the plugins in vite.config.', command),
     copy,
   );
-  if (choice === copy) await vscode.env.clipboard.writeText(PLUGIN_INSTALL_CMD);
+  if (choice === copy) await vscode.env.clipboard.writeText(command);
+}
+
+/** An npm package name (optionally scoped): it ends up in source code and in a terminal, so nothing else is accepted. */
+const PACKAGE_NAME = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
+
+function configuredPluginSource(): string {
+  const value = vscode.workspace.getConfiguration('codeframe').get<string>('pluginSource', DEFAULT_PLUGIN_SOURCE).trim();
+  if (PACKAGE_NAME.test(value)) return value;
+  void vscode.window.showWarningMessage(vscode.l10n.t('codeframe.pluginSource is not a valid package name; using {0}.', DEFAULT_PLUGIN_SOURCE));
+  return DEFAULT_PLUGIN_SOURCE;
+}
+
+const exists = async (uri: vscode.Uri) => {
+  try {
+    await vscode.workspace.fs.stat(uri);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Always a terminal of its own: a previous install may still be running in the old one, and nothing is typed into a busy terminal. */
+function runInstall(root: string, command: string): void {
+  for (const old of vscode.window.terminals) if (old.name === INSTALL_TERMINAL && old.exitStatus !== undefined) old.dispose();
+  const terminal = vscode.window.createTerminal({ name: INSTALL_TERMINAL, cwd: root });
+  terminal.show(true);
+  terminal.sendText(command);
+}
+
+/**
+ * Adds the Vite plugin to the project: diff of vite.config.* with the proposal, a modal question, then it writes the
+ * config and types the install command (by lockfile) in the "Codeframe: install" terminal, visible. Never silent,
+ * never when the config has unsaved changes, and any config it cannot patch safely gets the manual instructions.
+ */
+export async function installPlugin(root: string, proposals: ProposalProvider): Promise<boolean> {
+  const pluginSource = configuredPluginSource();
+  const manual = `npm install -D ${pluginSource}`;
+  let target: vscode.Uri | null = null;
+  let current: string | null = null;
+  for (const name of VITE_CONFIG_NAMES) {
+    const path = resolveInside(root, name);
+    if (!path) continue;
+    const uri = vscode.Uri.file(path);
+    const text = await readText(uri);
+    if (text !== null) {
+      target = uri;
+      current = text;
+      break;
+    }
+  }
+  if (!target || current === null) {
+    await explainManualInstall(manual);
+    return false;
+  }
+  const proposal = proposeViteConfig(current, pluginSource);
+  if (!proposal.ok) {
+    if (proposal.reason === 'alreadyInstalled') void vscode.window.showInformationMessage(vscode.l10n.t('The Codeframe plugin is already in your Vite config.'));
+    else await explainManualInstall(manual);
+    return false;
+  }
+  const file = target;
+  const fileName = file.path.slice(target.path.lastIndexOf('/') + 1);
+  if (vscode.workspace.textDocuments.some((d) => d.isDirty && samePath(d.uri.fsPath, file.fsPath))) {
+    void vscode.window.showWarningMessage(vscode.l10n.t('{0} has unsaved changes in the editor. Save or revert them, then install the plugin again.', fileName));
+    return false;
+  }
+  const found = new Set<string>();
+  for (const name of ['pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'bun.lock', 'package-lock.json']) if (await exists(vscode.Uri.file(join(root, name)))) found.add(name);
+  const command = installCommand((n) => found.has(n), pluginSource);
+
+  const proposalUri = proposals.add(`${fileName} (Codeframe)`, proposal.text);
+  await vscode.commands.executeCommand('vscode.diff', target, proposalUri, vscode.l10n.t('{0} ↔ with the Codeframe plugin', fileName));
+  const install = vscode.l10n.t('Install');
+  const choice = await vscode.window.showWarningMessage(
+    vscode.l10n.t('Install the Codeframe plugin?'),
+    { modal: true, detail: vscode.l10n.t('Adds codeframe() to the plugins in {0} and runs "{1}" in a terminal you can see.', fileName, command) },
+    install,
+  );
+  if (choice !== install) return false;
+
+  if ((await readText(target)) !== current) {
+    void vscode.window.showWarningMessage(vscode.l10n.t('{0} changed while the diff was open. Nothing was written; try again.', fileName));
+    return false;
+  }
+  await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(proposal.text));
+  runInstall(root, command);
+  return true;
 }
 
 export function openSettings(): void {

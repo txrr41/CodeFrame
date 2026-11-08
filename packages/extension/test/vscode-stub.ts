@@ -80,13 +80,19 @@ export const window = {
 };
 
 export const files = new Map<string, string>();
+export const settings: Record<string, unknown> = {};
 export const textDocuments: { uri: Uri; isDirty: boolean }[] = [];
 
 export const workspace = {
   textDocuments,
   openTextDocument: vi.fn(async (uri: Uri) => ({ uri })),
   registerTextDocumentContentProvider: vi.fn(() => ({ dispose: vi.fn() })),
+  getConfiguration: vi.fn((_section?: string) => ({ get: <T>(key: string, fallback: T): T => (key in settings ? (settings[key] as T) : fallback) })),
   fs: {
+    stat: vi.fn(async (uri: Uri) => {
+      if (!files.has(uri.path)) throw new Error(`ENOENT ${uri.path}`);
+      return { type: 1 };
+    }),
     readFile: vi.fn(async (uri: Uri) => {
       const text = files.get(uri.path);
       if (text === undefined) throw new Error(`ENOENT ${uri.path}`);
@@ -112,6 +118,7 @@ export const l10n = { t: (msg: string, ...args: unknown[]) => format(msg, args) 
 export function resetStub(): void {
   window.terminals.length = 0;
   files.clear();
+  for (const k of Object.keys(settings)) delete settings[k];
   textDocuments.length = 0;
   vi.clearAllMocks();
 }
