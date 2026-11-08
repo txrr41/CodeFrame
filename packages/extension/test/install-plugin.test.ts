@@ -47,6 +47,38 @@ describe('proposeViteConfig', () => {
     expect(proposeViteConfig('this is not ( valid')).toEqual({ ok: false, reason: 'unsupported' });
   });
 
+  it('adds only the call when the import is there without the call', () => {
+    const text = ok(proposeViteConfig("import codeframe from '@codeframe/vite-plugin';\nexport default { plugins: [] };\n"));
+    expect(text.match(/@codeframe\/vite-plugin/g)).toHaveLength(1);
+    expect(text).toContain('plugins: [codeframe()]');
+  });
+
+  it('treats a codeframe() imported by path as already installed (no duplicate)', () => {
+    const src = "import codeframe from './local-codeframe';\nexport default { plugins: [codeframe()] };\n";
+    expect(proposeViteConfig(src)).toEqual({ ok: false, reason: 'alreadyInstalled' });
+  });
+
+  it('imports as codeframePlugin when a top-level codeframe binding already exists', () => {
+    const text = ok(proposeViteConfig("import codeframe from './other';\nexport default { plugins: [] };\n"));
+    expect(text).toContain("import codeframePlugin from '@codeframe/vite-plugin'");
+    expect(text).toContain('plugins: [codeframePlugin()]');
+  });
+
+  it('patches a multi-line array with a trailing comma, keeping indentation', () => {
+    const text = ok(proposeViteConfig("import vue from 'v';\nexport default {\n  plugins: [\n    vue(),\n  ],\n};\n"));
+    expect(text).toContain('    vue(),\n    codeframe(),\n  ],');
+  });
+
+  it('patches an empty array under CRLF', () => {
+    const text = ok(proposeViteConfig("import a from 'a';\r\nexport default { plugins: [] };\r\n"));
+    expect(text).toBe("import a from 'a';\r\nimport codeframe from '@codeframe/vite-plugin';\r\nexport default { plugins: [codeframe()] };\r\n");
+  });
+
+  it('patches a config with no imports, putting the import first', () => {
+    const text = ok(proposeViteConfig('export default { plugins: [] };\n'));
+    expect(text).toBe("import codeframe from '@codeframe/vite-plugin';\nexport default { plugins: [codeframe()] };\n");
+  });
+
   it('reports an existing codeframe() as already installed', () => {
     const src = "import codeframe from '@codeframe/vite-plugin';\nexport default { plugins: [codeframe()] };\n";
     expect(proposeViteConfig(src)).toEqual({ ok: false, reason: 'alreadyInstalled' });

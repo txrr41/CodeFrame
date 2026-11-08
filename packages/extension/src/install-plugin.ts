@@ -1,6 +1,7 @@
 import { parseModule } from 'magicast';
 
 type Node = { type: string; start?: number | null; end?: number | null };
+type CallNode = Node & { callee: Node & { name?: string } };
 type ArrayNode = Node & { elements: (Node | null)[] };
 
 /** Pure logic of the automatic plugin install (no `vscode` import, unit tested). */
@@ -40,22 +41,28 @@ export function proposeViteConfig(original: string, pluginSource: string = DEFAU
     const plugins = options?.plugins;
     const array = plugins?.$ast as ArrayNode | undefined;
     if (!plugins || plugins.$type !== 'array' || !array || array.type !== 'ArrayExpression') return unsupported;
-    if (mod.imports.$items.some((i) => i.from === pluginSource)) return { ok: false, reason: 'alreadyInstalled' };
+
+    // Installed = the plugins array already calls our import, or a codeframe plugin imported by path (e.g. local development).
+    const own = mod.imports.$items.find((i) => i.from === pluginSource);
+    const called = array.elements.flatMap((e) => (e && e.type === 'CallExpression' && (e as CallNode).callee.type === 'Identifier' ? [(e as CallNode).callee.name!] : []));
+    if (called.some((n) => n === own?.local || /codeframe/i.test(n))) return { ok: false, reason: 'alreadyInstalled' };
 
     const eol = '\n';
     const body = (mod.$ast as { body: Node[] }).body;
+    const local = own?.local ?? (takenNames(body).has('codeframe') ? 'codeframePlugin' : 'codeframe');
     const lastImport = [...body].reverse().find((n) => n.type === 'ImportDeclaration');
     const semi = lastImport && source[lastImport.end! - 1] !== ';' ? '' : ';';
-    const importLine = `import codeframe from '${pluginSource}'${semi}`;
-    const inserts: { at: number; text: string }[] = [lastImport ? { at: lastImport.end!, text: `${eol}${importLine}` } : { at: 0, text: `${importLine}${eol}` }];
+    const importLine = `import ${local} from '${pluginSource}'${semi}`;
+    const inserts: { at: number; text: string }[] = [];
+    if (!own) inserts.push(lastImport ? { at: lastImport.end!, text: `${eol}${importLine}` } : { at: 0, text: `${importLine}${eol}` });
 
     const last = array.elements[array.elements.length - 1];
-    if (!last) inserts.push({ at: array.end! - 1, text: 'codeframe()' });
+    if (!last) inserts.push({ at: array.end! - 1, text: `${local}()` });
     else {
       const lineStart = source.lastIndexOf('\n', last.start! - 1) + 1;
       const multiline = source.slice(array.start!, last.start!).includes('\n');
       const indent = /^[ \t]*/.exec(source.slice(lineStart))![0];
-      inserts.push({ at: last.end!, text: multiline ? `,${eol}${indent}codeframe()` : ', codeframe()' });
+      inserts.push({ at: last.end!, text: multiline ? `,${eol}${indent}${local}()` : `, ${local}()` });
     }
     if (inserts.some((i) => !Number.isInteger(i.at)) || source[array.start!] !== '[') return unsupported;
 
@@ -73,4 +80,15 @@ export function installCommand(exists: (name: string) => boolean, pkg: string): 
   if (exists('yarn.lock')) return `yarn add -D ${pkg}`;
   if (exists('bun.lockb') || exists('bun.lock')) return `bun add -d ${pkg}`;
   return `npm install -D ${pkg}`;
+}
+
+/** Names declared at the top level (imports, variables, functions, classes). */
+function takenNames(body: Node[]): Set<string> {
+  const names = new Set<string>();
+  for (const n of body as unknown as { type: string; specifiers?: { local: { name: string } }[]; declarations?: { id: { name?: string } }[]; id?: { name: string } }[]) {
+    for (const sp of n.specifiers ?? []) names.add(sp.local.name);
+    for (const d of n.declarations ?? []) if (d.id.name) names.add(d.id.name);
+    if (n.id) names.add(n.id.name);
+  }
+  return names;
 }

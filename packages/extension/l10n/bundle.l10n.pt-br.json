@@ -18,6 +18,7 @@
   "Click to open the canvas.": "Clique para abrir o canvas.",
   "Codeframe could not open {0}.": "O Codeframe não conseguiu abrir {0}.",
   "Codeframe could not write the file.": "O Codeframe não conseguiu gravar o arquivo.",
+  "Codeframe could not write {0}. The plugin was not installed.": "O Codeframe não conseguiu gravar {0}. O plugin não foi instalado.",
   "Codeframe only opens files inside the project.": "O Codeframe só abre arquivos de dentro do projeto.",
   "Codeframe: everything is running": "Codeframe: tudo rodando",
   "Codeframe: something is not working": "Codeframe: algo não está funcionando",

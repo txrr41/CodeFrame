@@ -158,6 +158,23 @@ describe('installPlugin', () => {
     expect((window.terminals[0] as FakeTerminal).sendText).toHaveBeenCalledWith('npm install -D @codeframe/vite-plugin');
   });
 
+  it('ignores a plugin source that looks like a flag', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    settings.pluginSource = '--global';
+    window.showWarningMessage.mockResolvedValueOnce(undefined).mockResolvedValueOnce('Install');
+    await installPlugin(root, new ProposalProvider());
+    expect((window.terminals[0] as FakeTerminal).sendText).toHaveBeenCalledWith('npm install -D @codeframe/vite-plugin');
+  });
+
+  it('does not run the install when the config cannot be written', async () => {
+    fsFiles.set('/work/app/vite.config.ts', config);
+    window.showWarningMessage.mockResolvedValueOnce('Install');
+    (vscode.workspace.fs.writeFile as unknown as { mockRejectedValueOnce(e: Error): void }).mockRejectedValueOnce(new Error('EACCES'));
+    expect(await installPlugin(root, new ProposalProvider())).toBe(false);
+    expect(window.createTerminal).not.toHaveBeenCalled();
+    expect(window.showErrorMessage).toHaveBeenCalled();
+  });
+
   it('writes nothing and runs nothing when cancelled', async () => {
     fsFiles.set('/work/app/vite.config.ts', config);
     expect(await installPlugin(root, new ProposalProvider())).toBe(false);

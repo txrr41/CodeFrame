@@ -1,5 +1,5 @@
 {
   "description": "See your running Vue site in a canvas inside VS Code and jump from any element to its code.",
   "codeframe.open.title": "Codeframe: Open Canvas",
-  "codeframe.pluginSource.description": "Package name of the Codeframe Vite plugin, used by the automatic install (import and install command)."
+  "codeframe.pluginSource.description": "Package name of the Codeframe Vite plugin, used by the automatic install (import and install command). For local development, install the plugin by path yourself and leave the package name here."
 }

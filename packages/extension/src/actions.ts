@@ -80,7 +80,7 @@ async function explainManualInstall(command: string): Promise<void> {
 }
 
 /** An npm package name (optionally scoped): it ends up in source code and in a terminal, so nothing else is accepted. */
-const PACKAGE_NAME = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
+const PACKAGE_NAME = /^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/;
 
 function configuredPluginSource(): string {
   const value = vscode.workspace.getConfiguration('codeframe').get<string>('pluginSource', DEFAULT_PLUGIN_SOURCE).trim();
@@ -161,7 +161,12 @@ export async function installPlugin(root: string, proposals: ProposalProvider): 
     void vscode.window.showWarningMessage(vscode.l10n.t('{0} changed while the diff was open. Nothing was written; try again.', fileName));
     return false;
   }
-  await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(proposal.text));
+  try {
+    await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(proposal.text));
+  } catch {
+    void vscode.window.showErrorMessage(vscode.l10n.t('Codeframe could not write {0}. The plugin was not installed.', fileName));
+    return false;
+  }
   runInstall(root, command);
   return true;
 }
