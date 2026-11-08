@@ -30,7 +30,7 @@ function isTextOnly(el: Element): boolean {
 
 /**
  * Inline text editing: in edit mode a double click on a text-only element turns on
- * `contenteditable="plaintext-only"`. Enter (no Shift) or blur commits `cf:textCommit` if the text
+ * `contenteditable="plaintext-only"`; an element with no key commits under its nearest keyed ancestor. Enter (no Shift) or blur commits `cf:textCommit` if the text
  * changed; Esc restores the original text and sends nothing. The text from before a commit is kept
  * until the next commit of the same key, so the host can revert it (`cf:textRevert`) when the edit
  * is cancelled or fails.
@@ -86,7 +86,10 @@ export function createTextEditor(
     if (session || !bridge.isReady() || bridge.getMode() !== 'edit') return;
     const el = e.target instanceof HTMLElement ? e.target : null;
     if (!el || !isTextOnly(el)) return;
-    const key = keyOf(el);
+    // A library component's inner element (Vuetify's `.v-btn__content`) has no key: the text belongs to
+    // the nearest element that has one (its use site).
+    let key: string | null = null;
+    for (let at: Element | null = el; at && !key; at = at.parentElement) key = keyOf(at);
     if (!key) return;
     const nodes = [...el.childNodes];
     session = {

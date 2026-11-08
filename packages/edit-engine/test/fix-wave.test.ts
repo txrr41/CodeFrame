@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { EditOp, SourceEntry, StyleProp } from '@codeframe/core';
 import { applyEdit, describeNode, type StyleContext } from '../src/index.js';
 
-const fixture = (name: string) => readFileSync(new URL(`../../../fixtures/vue-vite/src/${name}`, import.meta.url), 'utf8');
+// A CRLF checkout must not change the expectations below.
+const fixture = (name: string) => readFileSync(new URL(`../../../fixtures/vue-vite/src/${name}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 /** Entry of the element whose opening tag starts at `needle` (first occurrence). */
 function at(source: string, needle: string, tag: string, file = 'src/components/X.vue'): SourceEntry {

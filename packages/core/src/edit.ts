@@ -94,6 +94,11 @@ export type InspectData = {
   classes: string[];
   text: string | null;
   components: { id: string; name: string; props: PropInfo[] }[];
+  /**
+   * The component instance whose template holds the element (it need not be its root), with the id of
+   * that instance's own use site; null for the app root or without Vue dev internals.
+   */
+  owner: { id: string; name: string; props: PropInfo[] } | null;
 };
 
 export type HistoryState = {

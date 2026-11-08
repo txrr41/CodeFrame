@@ -7,7 +7,7 @@ type VueInstance = {
   type?: VueType;
   props?: Record<string, unknown>;
   propsOptions?: [Record<string, PropOption>?, ...unknown[]];
-  subTree?: { el?: unknown } | null;
+  subTree?: { el?: unknown; component?: VueInstance | null } | null;
   vnode?: { props?: Record<string, unknown> | null } | null;
   parent?: VueInstance | null;
 };
@@ -48,7 +48,26 @@ function instancesById(el: Element): Map<string, VueInstance> {
   return map;
 }
 
-/** Computed styles, classes, direct text and the Vue components rooted at the element. */
+const useIdsOf = (inst: VueInstance | null | undefined) =>
+  Object.keys(inst?.vnode?.props ?? {})
+    .filter((k) => k.startsWith('data-cf-u-'))
+    .map((k) => k.slice('data-cf-u-'.length));
+
+/**
+ * The instance whose template holds `el`, with the id of its own use site. A component that is the root
+ * of its parent also receives the parent's use ids (fall-through): those are left out.
+ */
+function ownerOf(el: Element): InspectData['owner'] {
+  const inst = (el as VueElement).__vueParentComponent;
+  if (!inst) return null;
+  const parent = inst.parent;
+  const inherited = new Set(parent && parent.subTree?.component === inst ? useIdsOf(parent) : []);
+  const id = useIdsOf(inst).find((u) => !inherited.has(u));
+  if (!id) return null;
+  return { id, name: inst.type?.name ?? inst.type?.__name ?? 'Anonymous', props: propsOf(inst) };
+}
+
+/** Computed styles, classes, direct text, the Vue components rooted at the element and its owner. */
 export function inspect(el: Element): InspectData {
   const cs = el.ownerDocument.defaultView!.getComputedStyle(el);
   const styles = {} as InspectData['styles'];
@@ -64,5 +83,5 @@ export function inspect(el: Element): InspectData {
     if (!inst) continue;
     components.push({ id, name: inst.type?.name ?? inst.type?.__name ?? 'Anonymous', props: propsOf(inst) });
   }
-  return { styles, classes, text, components };
+  return { styles, classes, text, components, owner: ownerOf(el) };
 }

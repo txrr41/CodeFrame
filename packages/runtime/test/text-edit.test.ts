@@ -197,3 +197,36 @@ describe('cf:textRevert', () => {
     expect(document.querySelector('i')!.textContent).toBe('x');
   });
 });
+
+describe('I2: text-only element with no key of its own (Vuetify v-btn content)', () => {
+  beforeEach(() => {
+    stop();
+    env.restore();
+    document.body.innerHTML =
+      '<button data-cf-u-vbtnaaaa=""><span class="v-btn__overlay"></span><span class="v-btn__content">Aceitar</span></button>';
+    env = setupParent();
+    stop = startRuntime({ token: 'tok', version: '1' });
+    env.hello();
+    env.post({ type: 'cf:setMode', mode: 'edit' });
+    env.parentPost.mockClear();
+  });
+  const content = () => document.querySelector('.v-btn__content') as HTMLElement;
+
+  it('edits the text and commits it under the nearest keyed ancestor', () => {
+    dbl(content());
+    expect(content().getAttribute('contenteditable')).toBe('plaintext-only');
+    content().textContent = 'Recusar';
+    key(content(), 'Enter');
+    expect(commits()).toEqual([{ type: 'cf:textCommit', key: 'vbtnaaaa#0', text: 'Recusar' }]);
+  });
+
+  it('a revert for that key puts the text of the inner element back', () => {
+    const node = content().firstChild as Text;
+    dbl(content());
+    node.data = 'Recusar';
+    key(content(), 'Enter');
+    env.post({ type: 'cf:textRevert', key: 'vbtnaaaa#0' });
+    expect(content().textContent).toBe('Aceitar');
+    expect(content().firstChild).toBe(node);
+  });
+});

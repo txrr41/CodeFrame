@@ -45,7 +45,7 @@ function styles(over: Partial<InspectData['styles']> = {}): InspectData['styles'
   return { ...s, display: 'block', 'font-weight': '400', ...over };
 }
 
-const data = (over: Partial<InspectData> = {}): InspectData => ({ styles: styles(), classes: ['btn'], text: 'Hi', components: [], ...over });
+const data = (over: Partial<InspectData> = {}): InspectData => ({ styles: styles(), classes: ['btn'], text: 'Hi', components: [], owner: null, ...over });
 
 const ext = (msg: unknown) => window.dispatchEvent(new MessageEvent('message', { data: msg, origin: window.location.origin }));
 const edits = () => posted.filter((m): m is { type: 'edit'; requestId: number; op: unknown } => (m as { type: string }).type === 'edit');
