@@ -25,6 +25,11 @@ export type EditServiceDeps = {
   /** Style context of the project; `sample` is the template being edited. */
   styleContext: (sample: string) => StyleContext;
   l10n: L10n;
+  /**
+   * How long a `stale` answer waits for the map to catch up (the plugin only updates it when Vite
+   * transforms the file again after a write). Default: up to 5 refreshes, 200 ms apart.
+   */
+  staleRetry?: { attempts: number; delayMs: number };
 };
 
 export type EditOutcome = { ok: true } | { ok: false; reason: EditFailure; detail: string | null };
@@ -54,7 +59,10 @@ export class EditService {
   private async editNow(op: EditOp): Promise<EditOutcome> {
     const { deps } = this;
     let refreshed = false;
+    let staleRetries = 0;
+    const { attempts, delayMs } = deps.staleRetry ?? { attempts: 5, delayMs: 200 };
     const refresh = async () => {
+      if (refreshed && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
       refreshed = true;
       await deps.refreshMap().catch(() => undefined);
     };
@@ -82,7 +90,9 @@ export class EditService {
         return fail('unsupported', String(err));
       }
       if (!r.ok) {
-        if (r.reason === 'stale' && !refreshed) {
+        // The map may be behind a write made a moment ago: refresh a few times before giving up.
+        if (r.reason === 'stale' && staleRetries < attempts) {
+          staleRetries++;
           await refresh();
           continue;
         }

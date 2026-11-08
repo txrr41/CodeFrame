@@ -69,10 +69,21 @@ describe('EditService.edit', () => {
     expect(files.get(PATH)).toBe(SRC.replace('Oi', 'Tchau'));
   });
 
+  it('waits for the map to catch up: stale for a few refreshes, then fine', async () => {
+    const { svc, deps, files, setEntry } = setup({ staleRetry: { attempts: 5, delayMs: 1 } }, ent(1));
+    let n = 0;
+    (deps.refreshMap as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      if (++n === 3) setEntry(ent(2));
+    });
+    expect(await svc.edit(setText('Tchau'))).toEqual({ ok: true });
+    expect(deps.refreshMap).toHaveBeenCalledTimes(3);
+    expect(files.get(PATH)).toBe(SRC.replace('Oi', 'Tchau'));
+  });
+
   it('fails stale without writing when the refreshed map is still stale', async () => {
-    const { svc, deps } = setup({}, ent(1));
+    const { svc, deps } = setup({ staleRetry: { attempts: 3, delayMs: 1 } }, ent(1));
     expect(await svc.edit(setText('Tchau'))).toMatchObject({ ok: false, reason: 'stale' });
-    expect(deps.refreshMap).toHaveBeenCalledTimes(1);
+    expect(deps.refreshMap).toHaveBeenCalledTimes(3);
     expect(deps.writeFile).not.toHaveBeenCalled();
   });
 

@@ -261,8 +261,8 @@ async function checkEdit(client, editLib) {
 
     const { probe } = await probeLikeTheExtension(client, root);
     let map = await client.fetchMap(probe.runtime, fetch);
+    // Like the extension's SourceIndex.refresh(): only re-fetches the map. It does not make Vite transform the file.
     const refreshMap = async () => {
-      await get(info, '/src/App.vue');
       map = await client.fetchMap(probe.runtime, fetch);
     };
     const service = new editLib.EditService({
@@ -289,6 +289,16 @@ async function checkEdit(client, editLib) {
     const baseTags = tagsOf();
     const lineOf = (text, needle) => text.split('\n').findIndex((l) => l.includes(needle)) + 1;
 
+    /**
+     * Waits until the served module satisfies `ok`. The short pause first matters: fetching the module right
+     * after a write can make Vite cache a stale transform on Windows (the watcher event is still pending).
+     * That race is in this test's direct poll, not in the product: the extension never requests modules.
+     */
+    const moduleServes = async (ok, what) => {
+      await sleep(300);
+      await waitFor(async () => ok(await (await get(info, '/src/App.vue')).text()), `HMR to serve ${what}`);
+    };
+
     /** Runs one edit, waits for the HMR to serve it, re-fetches the map and returns the file before and after. */
     const run = async (what, fn, served) => {
       const before = readFileSync(appFile, 'utf8');
@@ -296,8 +306,7 @@ async function checkEdit(client, editLib) {
       assert.deepEqual(r, { ok: true }, `${what}: ${JSON.stringify(r)}`);
       const after = readFileSync(appFile, 'utf8');
       assert.notEqual(after, before, `${what}: the file did not change`);
-      await sleep(300); // let the watcher see the write before polling the module
-      await waitFor(async () => (await (await get(info, '/src/App.vue')).text()).includes(served), `HMR to serve the ${what} edit`);
+      await moduleServes((code) => code.includes(served), `the ${what} edit`);
       map = await client.fetchMap(probe.runtime, fetch);
       assert.equal(tagsOf(), baseTags, `${what}: the map lost or gained elements`);
       return { before, after };
@@ -332,17 +341,27 @@ async function checkEdit(client, editLib) {
     assert.equal(find('p').line, lineOf(step.after, '<p'), 'addClass: the map does not point at the <p> line');
     log('edit: addClass changed only the <p> opening tag');
 
-    // Three undos restore the original, byte for byte.
-    for (const name of ['addClass', 'setText', 'setStyle']) {
+    // 4. setText with a line break: the <p> grows by one line, so everything after it moves down by one.
+    const afterP = ['li', 'BaseButton'].map((t) => [t, find(t).line]);
+    step = await run('setText multi-line', () => service.edit({ kind: 'setText', id: find('p').id, text: 'First line\nSecond line' }), 'Second line');
+    assert.equal(lineCount(step.after), lineCount(step.before) + 1, 'multi-line setText did not add exactly one line');
+    for (const [t, line] of afterP) {
+      assert.equal(find(t).line, line + 1, `multi-line setText: <${t}> should have moved down by one line in the map`);
+      assert.ok(step.after.split('\n')[find(t).line - 1].includes(`<${t}`), `multi-line setText: the map line of <${t}> does not hold the tag`);
+    }
+    log('edit: setText with a line break moved the following tags down one line in the refreshed map');
+
+    // Four undos restore the original, byte for byte.
+    for (const name of ['multi-line setText', 'addClass', 'setText', 'setStyle']) {
       const u = await withTimeout(service.undo(), 15000, `undo ${name}`);
       assert.deepEqual(u, { ok: true }, `undo ${name}: ${JSON.stringify(u)}`);
     }
     assert.equal(readFileSync(appFile, 'utf8'), original, 'undo did not restore App.vue byte for byte');
-    await waitFor(async () => !(await (await get(info, '/src/App.vue')).text()).includes('smoke-note'), 'HMR to serve the undone file');
+    await moduleServes((code) => !code.includes('app-h1') && !code.includes('smoke-note') && code.includes('Static text'), 'the undone file');
     await refreshMap();
     assert.equal(tagsOf(), baseTags, 'undo: the map changed');
     assert.equal(find('h1').line, lineOf(original, '<h1'), 'undo: the map does not point at the original <h1> line');
-    log('edit: three undos restored App.vue byte for byte and the map matches the original');
+    log('edit: four undos restored App.vue byte for byte and the map matches the original');
   } finally {
     try {
       if (server) await stop(server);

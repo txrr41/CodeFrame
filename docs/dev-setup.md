@@ -58,7 +58,7 @@ In `fixtures/vue-vite` with the dev server running:
 4. Select an `<li>` of the `v-for`: the panel warns that the element repeats and asks before editing.
 5. Select the `<button>` inside `BaseButton`: its text comes from the `label` prop, so the panel offers "Editar na origem" (jumps to `label="Click"` in `App.vue`).
 6. Type something in `App.vue` without saving, then edit from the panel: the edit is refused because the file has unsaved changes.
-7. With a component used 7 times, editing inside it asks "Isto muda os 7 usos" before applying.
+7. Component used in several places: add a second `<BaseButton label="Other" />` to `App.vue`, then edit the `<button>` from the panel. It asks "Isto muda os 2 usos" before applying (a component with 7 uses asks "Isto muda os 7 usos").
 
 ### Passe (Laravel + Inertia)
 
