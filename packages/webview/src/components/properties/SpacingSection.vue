@@ -46,6 +46,7 @@ function commit(box: Box, side: Side, value: string | null) {
           :key="side"
           :class="`cf-box__${side}`"
           :data-test="`style-${prop('padding', side)}`"
+          :min="0"
           :model-value="styles[prop('padding', side)]"
           :label="t(`style.${prop('padding', side)}`)"
           @commit="commit('padding', side, $event)"
@@ -61,7 +62,7 @@ function commit(box: Box, side: Side, value: string | null) {
 .cf-box {
   display: grid;
   grid-template-columns: 52px minmax(0, 1fr) 52px;
-  grid-template-rows: 22px auto auto auto;
+  grid-template-rows: var(--cf-control-h) auto auto auto;
   grid-template-areas:
     'label label lock'
     '. top .'

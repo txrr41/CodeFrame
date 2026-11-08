@@ -19,8 +19,9 @@ const locked = defineModel<boolean>({ required: true });
 
 <style scoped>
 .cf-lock {
-  width: 24px;
-  height: 24px;
+  /* Hit target of a full control (28 px), even in the dense box model. */
+  width: var(--cf-control-h);
+  height: var(--cf-control-h);
   color: var(--cf-muted);
 }
 

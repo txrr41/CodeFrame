@@ -24,7 +24,7 @@ export type RuntimeToHost =
   | { type: 'cf:rect'; key: string; rect: Rect | null }
   | { type: 'cf:tree'; tree: TreeNode[] }
   /** A Codeframe shortcut pressed while the focus is inside the app (the webview does not see it). */
-  | { type: 'cf:key'; key: 'Escape' | 'e' }
+  | { type: 'cf:key'; key: 'Escape' | 'e' | 'undo' | 'redo' }
   | { type: 'cf:inspected'; key: string; data: InspectData }
   | { type: 'cf:textCommit'; key: string; text: string };
 

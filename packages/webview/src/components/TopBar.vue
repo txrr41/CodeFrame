@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { HistoryState, Mode } from '@codeframe/core';
 import { t } from '../i18n';
+import { shortcutText } from '../platform';
 
 defineProps<{ mode: Mode; page: string | null; history: HistoryState }>();
 const emit = defineEmits<{ 'update:mode': [mode: Mode]; undo: []; redo: [] }>();
@@ -28,7 +29,7 @@ const emit = defineEmits<{ 'update:mode': [mode: Mode]; undo: []; redo: [] }>();
         class="cf-icon-btn"
         :disabled="!history.canUndo"
         :aria-label="t('history.undo')"
-        :title="history.undoLabel ? t('history.undoLabel', { label: history.undoLabel }) : t('history.nothingToUndo')"
+        :title="history.undoLabel ? t('history.undoLabel', { label: history.undoLabel, keys: shortcutText('undo') }) : t('history.nothingToUndo')"
         aria-keyshortcuts="Control+Z Meta+Z"
         @click="emit('undo')"
       >
@@ -40,7 +41,7 @@ const emit = defineEmits<{ 'update:mode': [mode: Mode]; undo: []; redo: [] }>();
         class="cf-icon-btn"
         :disabled="!history.canRedo"
         :aria-label="t('history.redo')"
-        :title="history.redoLabel ? t('history.redoLabel', { label: history.redoLabel }) : t('history.nothingToRedo')"
+        :title="history.redoLabel ? t('history.redoLabel', { label: history.redoLabel, keys: shortcutText('redo') }) : t('history.nothingToRedo')"
         aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
         @click="emit('redo')"
       >

@@ -37,7 +37,7 @@ function commitGroup(group: StyleProp[], locked: boolean, property: StyleProp, v
     </div>
     <div class="cf-row">
       <span class="cf-row__label" aria-hidden="true">{{ t('style.opacity') }}</span>
-      <NumberField data-test="style-opacity" unit="" :step="0.1" :model-value="styles.opacity" :label="t('style.opacity')" @commit="emit('style', 'opacity', $event)" />
+      <NumberField data-test="style-opacity" unit="" :step="0.1" :min="0" :model-value="styles.opacity" :label="t('style.opacity')" @commit="emit('style', 'opacity', $event)" />
     </div>
 
     <div class="cf-subhead">
@@ -48,6 +48,7 @@ function commitGroup(group: StyleProp[], locked: boolean, property: StyleProp, v
       <NumberField
         v-for="p in RADII"
         :key="p"
+        :min="0"
         :data-test="`style-${p}`"
         :model-value="styles[p]"
         :label="t(`style.${p}`)"
@@ -64,6 +65,7 @@ function commitGroup(group: StyleProp[], locked: boolean, property: StyleProp, v
       <NumberField
         v-for="p in WIDTHS"
         :key="p"
+        :min="0"
         :data-test="`style-${p}`"
         :model-value="styles[p]"
         :label="t(`style.${p}`)"

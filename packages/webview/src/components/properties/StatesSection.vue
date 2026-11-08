@@ -42,7 +42,7 @@ const OPTIONS: { value: PseudoState | null; key: string }[] = [
 }
 
 .cf-segmented__option {
-  height: 24px;
+  height: var(--cf-control-h);
   padding: 0 4px;
   border: 1px solid transparent;
   border-radius: var(--cf-radius);

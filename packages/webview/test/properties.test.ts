@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STYLE_PROPS, type InspectData, type SourceEntry, type TreeNode } from '@codeframe/core';
 import { effectScope } from 'vue';
 import App from '../src/App.vue';
+import { t } from '../src/i18n';
 import { useEdit } from '../src/edit';
 import { posted } from './vscode-stub';
 
@@ -15,6 +16,7 @@ const tree: TreeNode[] = [
     children: [
       { key: 'aaaaaaa#0', ownId: 'aaaaaaa', useIds: [], children: [] },
       { key: 'bbbbbbb#0', ownId: 'ccccccc', useIds: ['bbbbbbb'], children: [] },
+      { key: 'zzzzzzz#0', ownId: 'zzzzzzz', useIds: [], children: [] },
     ],
   },
 ];
@@ -200,6 +202,130 @@ describe('properties panel', () => {
     expect(w.get('[data-test=undo]').attributes('title')).toContain('padding-top');
     await w.get('[data-test=redo]').trigger('click');
     expect(posted).toContainEqual({ type: 'redo' });
+  });
+
+  it('setStyle on a component node targets the instance (use site) id', async () => {
+    const { w } = await select('bbbbbbb#0');
+    const input = w.get('[data-test=style-width]');
+    await input.setValue('10');
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(edits().map((m) => m.op)).toEqual([{ kind: 'setStyle', id: 'bbbbbbb', property: 'width', value: '10px', state: null }]);
+  });
+
+  it('a node without source shows no fields and sends no op', async () => {
+    const { w } = await select('zzzzzzz#0');
+    expect(w.get('[data-test=properties]').text()).toContain(t('properties.noTarget'));
+    expect(w.find('[data-test=style-width]').exists()).toBe(false);
+    expect(edits()).toEqual([]);
+  });
+
+  it('ignores a cf:inspected for a previous selection', async () => {
+    const { w, fromRuntime } = await select('aaaaaaa#0');
+    await w.get('[role=treeitem][data-key="root000#0"]').trigger('click');
+    fromRuntime({ type: 'cf:inspected', key: 'aaaaaaa#0', data: data() });
+    await flushPromises();
+    expect(w.find('[data-test=style-width]').exists()).toBe(false);
+    fromRuntime({ type: 'cf:inspected', key: 'root000#0', data: data() });
+    await flushPromises();
+    expect(w.find('[data-test=style-width]').exists()).toBe(true);
+  });
+
+  it('releases a forced state when the selection changes', async () => {
+    const { w, runtimePost } = await select('aaaaaaa#0');
+    await w.get('[data-test=state-hover]').trigger('click');
+    runtimePost.mockClear();
+    await w.get('[role=treeitem][data-key="root000#0"]').trigger('click');
+    await flushPromises();
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:forceState', key: null, state: null }, 'http://localhost:5173');
+  });
+
+  it('forces the state again after the app reloads, then inspects', async () => {
+    const { w, runtimePost, fromRuntime } = await select('aaaaaaa#0');
+    await w.get('[data-test=state-hover]').trigger('click');
+    runtimePost.mockClear();
+    await w.get('iframe').trigger('load');
+    fromRuntime({ type: 'cf:ready', token: 'tok' });
+    await flushPromises();
+    const sent = runtimePost.mock.calls.map((c) => c[0] as { type: string });
+    const forced = sent.findIndex((m) => m.type === 'cf:forceState');
+    expect(sent[forced]).toEqual({ type: 'cf:forceState', key: 'aaaaaaa#0', state: 'hover' });
+    expect(sent.findIndex((m) => m.type === 'cf:selectByKey')).toBeLessThan(forced);
+    expect(sent.slice(forced + 1)).toContainEqual({ type: 'cf:inspect', key: 'aaaaaaa#0' });
+  });
+
+  it('a boolean switch goes back to the inspected value until a re-inspect confirms it', async () => {
+    const component = (value: boolean) => ({ id: 'bbbbbbb', name: 'BaseCard', props: [{ name: 'outlined', type: 'boolean' as const, required: false, value }] });
+    const { w, fromRuntime } = await select('bbbbbbb#0', data({ components: [component(false)] }));
+    const box = w.get('[data-test=prop-bbbbbbb-outlined]');
+    await box.setValue(true);
+    expect(edits().map((m) => m.op)).toEqual([{ kind: 'setProp', id: 'bbbbbbb', name: 'outlined', value: true }]);
+    expect((box.element as HTMLInputElement).checked).toBe(false);
+    fromRuntime({ type: 'cf:inspected', key: 'bbbbbbb#0', data: data({ components: [component(true)] }) });
+    await flushPromises();
+    expect((w.get('[data-test=prop-bbbbbbb-outlined]').element as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('a number prop accepts only numbers', async () => {
+    const { w } = await select(
+      'bbbbbbb#0',
+      data({ components: [{ id: 'bbbbbbb', name: 'BaseCard', props: [{ name: 'count', type: 'number', required: false, value: 2 }] }] }),
+    );
+    const input = w.get('[data-test=prop-bbbbbbb-count]');
+    for (const text of ['16px', 'auto', 'abc']) {
+      await input.setValue(text);
+      await input.trigger('keydown', { key: 'Enter' });
+      expect((input.element as HTMLInputElement).value).toBe('2');
+    }
+    await input.setValue('3');
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(edits().map((m) => m.op)).toEqual([{ kind: 'setProp', id: 'bbbbbbb', name: 'count', value: 3 }]);
+  });
+
+  it('re-inspects when the history changes after an undo', async () => {
+    const { runtimePost } = await select('aaaaaaa#0');
+    ext({ type: 'history', state: { canUndo: true, canRedo: false, undoLabel: 'width', redoLabel: null } });
+    await flushPromises();
+    runtimePost.mockClear();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }));
+    expect(runtimePost).not.toHaveBeenCalled();
+    ext({ type: 'history', state: { canUndo: false, canRedo: true, undoLabel: null, redoLabel: 'width' } });
+    await flushPromises();
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:inspect', key: 'aaaaaaa#0' }, 'http://localhost:5173');
+  });
+
+  it('Ctrl+Z on a checkbox is not typing: it undoes', async () => {
+    const { w } = await select(
+      'bbbbbbb#0',
+      data({ components: [{ id: 'bbbbbbb', name: 'BaseCard', props: [{ name: 'outlined', type: 'boolean', required: false, value: false }] }] }),
+    );
+    ext({ type: 'history', state: { canUndo: true, canRedo: false, undoLabel: 'width', redoLabel: null } });
+    await flushPromises();
+    w.get('[data-test=prop-bbbbbbb-outlined]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    expect(posted).toContainEqual({ type: 'undo' });
+  });
+
+  it('undo and redo pressed inside the app (cf:key) work like the local shortcuts', async () => {
+    const { fromRuntime } = await select('aaaaaaa#0');
+    ext({ type: 'history', state: { canUndo: true, canRedo: true, undoLabel: 'a', redoLabel: 'b' } });
+    await flushPromises();
+    fromRuntime({ type: 'cf:key', key: 'undo' });
+    fromRuntime({ type: 'cf:key', key: 'redo' });
+    expect(posted.filter((m) => ['undo', 'redo'].includes((m as { type: string }).type))).toEqual([{ type: 'undo' }, { type: 'redo' }]);
+  });
+
+  it('shortcut titles show the command key on macOS and Ctrl elsewhere', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const { w } = await select('aaaaaaa#0');
+    ext({ type: 'history', state: { canUndo: true, canRedo: true, undoLabel: 'a', redoLabel: 'b' } });
+    await flushPromises();
+    expect(w.get('[data-test=undo]').attributes('title')).toContain('⌘Z');
+    expect(w.get('[data-test=redo]').attributes('title')).toContain('⇧⌘Z');
+    platform.mockReturnValue('Win32');
+    ext({ type: 'history', state: { canUndo: true, canRedo: true, undoLabel: 'c', redoLabel: 'd' } });
+    await flushPromises();
+    expect(w.get('[data-test=undo]').attributes('title')).toContain('Ctrl+Z');
+    expect(w.get('[data-test=redo]').attributes('title')).toContain('Ctrl+Shift+Z');
+    platform.mockRestore();
   });
 });
 

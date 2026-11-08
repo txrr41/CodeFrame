@@ -27,6 +27,8 @@ describe('normalizeLength', () => {
     expect(stepLength('1.5rem', -1, 'px')).toBe('0.5rem');
     expect(stepLength('auto', 10, 'px')).toBe('10px');
     expect(stepLength('0.5', 0.1, '')).toBe('0.6');
+    expect(stepLength('4px', -10, 'px', 0)).toBe('0px');
+    expect(stepLength('auto', -1, 'px', 0)).toBe('0px');
   });
 });
 
@@ -58,6 +60,27 @@ describe('NumberField', () => {
     expect(w.emitted('commit')).toBeUndefined();
     await input.trigger('keydown', { key: 'Enter' });
     expect(w.emitted('commit')).toEqual([['7px']]);
+  });
+
+  it('arrows clamp at min (padding) but go negative without it (margin)', async () => {
+    const padding = mount(NumberField, { props: { modelValue: '4px', label: 'Padding', min: 0 } });
+    await padding.get('input').trigger('keydown', { key: 'ArrowDown', shiftKey: true });
+    expect((padding.get('input').element as HTMLInputElement).value).toBe('0px');
+    const margin = mount(NumberField, { props: { modelValue: '0px', label: 'Margin' } });
+    await margin.get('input').trigger('keydown', { key: 'ArrowDown' });
+    expect((margin.get('input').element as HTMLInputElement).value).toBe('-1px');
+  });
+
+  it('numeric mode accepts only plain numbers', async () => {
+    const w = mount(NumberField, { props: { modelValue: '2', label: 'Count', unit: '', numeric: true } });
+    for (const text of ['16px', 'auto', 'calc(1px)']) {
+      await w.get('input').setValue(text);
+      await w.get('input').trigger('keydown', { key: 'Enter' });
+    }
+    expect(w.emitted('commit')).toBeUndefined();
+    await w.get('input').setValue('-3.5');
+    await w.get('input').trigger('keydown', { key: 'Enter' });
+    expect(w.emitted('commit')).toEqual([['-3.5']]);
   });
 
   it('does not commit an unchanged value, reverts garbage and Escape', async () => {

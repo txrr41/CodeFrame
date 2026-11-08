@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAttrs } from 'vue';
 import { useDraft } from './draft';
-import { normalizeLength, stepLength } from './length';
+import { normalizeLength, normalizeNumber, stepLength } from './length';
 
 defineOptions({ inheritAttrs: false });
 
@@ -17,8 +17,12 @@ const props = withDefaults(
     /** Short visible label (W, H…) instead of the full one. */
     short?: string;
     disabled?: boolean;
+    /** Lowest value the arrows reach (padding, border widths: 0). Typed values are not clamped. */
+    min?: number;
+    /** Plain numbers only (number props): no units, keywords or functions. */
+    numeric?: boolean;
   }>(),
-  { unit: 'px', step: 1, short: '', disabled: false },
+  { unit: 'px', step: 1, short: '', disabled: false, min: -Infinity, numeric: false },
 );
 const emit = defineEmits<{ commit: [value: string | null] }>();
 
@@ -32,7 +36,7 @@ function inputAttrs() {
 
 const field = useDraft<string | null>(
   () => props.modelValue,
-  (text) => normalizeLength(text, props.unit),
+  (text) => (props.numeric ? normalizeNumber(text) : normalizeLength(text, props.unit)),
   (v) => emit('commit', v),
   (v) => v ?? '',
 );
@@ -47,7 +51,7 @@ function onKeydown(e: KeyboardEvent) {
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     e.preventDefault();
     const delta = (e.key === 'ArrowUp' ? 1 : -1) * props.step * (e.shiftKey ? 10 : 1);
-    field.input(stepLength(field.text.value, delta, props.unit));
+    field.input(stepLength(field.text.value, delta, props.unit, props.min));
   }
 }
 </script>

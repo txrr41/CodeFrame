@@ -21,6 +21,7 @@ const ROWS: [StyleProp, StyleProp][] = [
         <NumberField
           v-for="p in row"
           :key="p"
+          :min="0"
           :data-test="`style-${p}`"
           :model-value="styles[p]"
           :label="t(`style.${p}`)"

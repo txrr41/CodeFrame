@@ -17,13 +17,21 @@ export function normalizeLength(input: string, unit: string): string | null | un
   return KEYWORDS.has(v.toLowerCase()) ? v.toLowerCase() : undefined;
 }
 
-/** Adds `delta` to the number in `value`, keeping its unit. A keyword counts as 0 with `unit`. */
-export function stepLength(value: string, delta: number, unit: string): string {
+/** A plain number only (number props): `undefined` for anything else, `null` for empty. */
+export function normalizeNumber(input: string): string | null | undefined {
+  const v = input.trim();
+  if (v === '') return null;
+  return NUMBER.test(v) ? trimNumber(Number(v)) : undefined;
+}
+
+/** Adds `delta` to the number in `value`, keeping its unit, never below `min`. A keyword counts as 0 with `unit`. */
+export function stepLength(value: string, delta: number, unit: string, min = -Infinity): string {
   const v = value.trim();
+  const next = (n: number) => trimNumber(Math.max(min, n + delta));
   const m = WITH_UNIT.exec(v);
-  if (m) return `${trimNumber(Number(m[1]) + delta)}${m[2]}`;
-  if (NUMBER.test(v)) return `${trimNumber(Number(v) + delta)}${unit}`;
-  return `${trimNumber(delta)}${unit}`;
+  if (m) return `${next(Number(m[1]))}${m[2]}`;
+  if (NUMBER.test(v)) return `${next(Number(v))}${unit}`;
+  return `${next(0)}${unit}`;
 }
 
 /** Avoids `0.6000000000000001` from float steps. */

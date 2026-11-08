@@ -21,7 +21,7 @@ const ALIGNS = ['start', 'left', 'center', 'right', 'end', 'justify'];
       <TextField data-test="style-font-family" :model-value="styles['font-family']" :label="t('style.font-family')" @commit="emit('style', 'font-family', $event || null)" />
     </label>
     <div class="cf-pairs">
-      <NumberField data-test="style-font-size" :model-value="styles['font-size']" :label="t('style.font-size')" :short="t('short.font-size')" @commit="emit('style', 'font-size', $event)" />
+      <NumberField data-test="style-font-size" :min="0" :model-value="styles['font-size']" :label="t('style.font-size')" :short="t('short.font-size')" @commit="emit('style', 'font-size', $event)" />
       <SelectField data-test="style-font-weight" :model-value="styles['font-weight']" :label="t('style.font-weight')" :options="WEIGHTS" @commit="emit('style', 'font-weight', $event)" />
       <NumberField
         data-test="style-line-height"

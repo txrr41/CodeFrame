@@ -6,6 +6,7 @@ import { buildTree } from './tree.js';
 import { inspect } from './inspect.js';
 import { forceState } from './force-state.js';
 import { isRelevantMutation } from './ids.js';
+import { createInspectWatcher } from './inspect-watch.js';
 
 export { createBridge, type Bridge, type BridgeHandlers } from './bridge.js';
 export { keyOf, readIds } from './ids.js';
@@ -53,6 +54,11 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     treeTimer = setTimeout(sendTree, Math.min(TREE_DEBOUNCE_MS, Math.max(0, pendingSince + TREE_MAX_WAIT_MS - now)));
   };
 
+  const sendInspected = (key: string, el: Element) => bridge.send({ type: 'cf:inspected', key, data: inspect(el) });
+  const inspectWatcher = createInspectWatcher(win.document, (key, el) => {
+    if (bridge.getMode() === 'edit') sendInspected(key, el);
+  });
+
   const bridge = createBridge(win, opts.token, {
     onReady: sendTree,
     onSelectByKey: (key) => picker?.selectByKey(key),
@@ -61,12 +67,15 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
       if (mode === 'navigate') {
         textEditor?.cancel();
         picker?.clearHover();
+        inspectWatcher.stop();
         forceState(win.document, null, null);
       }
     },
     onInspect: (key) => {
       const el = picker?.elementByKey(key);
-      if (el) bridge.send({ type: 'cf:inspected', key, data: inspect(el) });
+      if (!el) return inspectWatcher.stop();
+      sendInspected(key, el);
+      inspectWatcher.watch(key, el);
     },
     onForceState: (key, state) => {
       const el = key === null ? null : (picker?.elementByKey(key) ?? null);
@@ -74,7 +83,16 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     },
   });
   textEditor = createTextEditor(win, bridge, (el) => picker?.keyOf(el) ?? null);
-  picker = createPicker(win, bridge, () => forceState(win.document, null, null), (t) => textEditor!.isEditing(t));
+  picker = createPicker(
+    win,
+    bridge,
+    () => {
+      // A new selection: release the forced state and stop re-inspecting the old element.
+      forceState(win.document, null, null);
+      inspectWatcher.stop();
+    },
+    (t) => textEditor!.isEditing(t),
+  );
   const stopKeys = createKeyForwarder(win, bridge);
 
   // `attributeFilter` cannot match the `data-cf-u-*` prefix, so attribute records are filtered here.
@@ -86,6 +104,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
   return () => {
     clearTimeout(treeTimer);
     treeObserver.disconnect();
+    inspectWatcher.stop();
     stopKeys();
     textEditor?.dispose();
     picker?.dispose();

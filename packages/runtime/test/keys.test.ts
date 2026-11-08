@@ -63,3 +63,28 @@ it('ignores typing, key repeat and modifiers', () => {
   expect(keys()).toEqual([]);
   expect(typed.defaultPrevented).toBe(false);
 });
+
+it('in edit mode forwards Ctrl/Cmd+Z as undo and Ctrl/Cmd+Shift+Z as redo, preventing the default', () => {
+  env.hello();
+  env.post({ type: 'cf:setMode', mode: 'edit' });
+  expect(press('z', { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(press('Z', { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+  press('z', { metaKey: true });
+  press('z', { metaKey: true, shiftKey: true });
+  expect(keys()).toEqual([
+    { type: 'cf:key', key: 'undo' },
+    { type: 'cf:key', key: 'redo' },
+    { type: 'cf:key', key: 'undo' },
+    { type: 'cf:key', key: 'redo' },
+  ]);
+});
+
+it('undo/redo are not forwarded while navigating, while typing or with Alt', () => {
+  env.hello();
+  expect(press('z', { ctrlKey: true }).defaultPrevented).toBe(false);
+  env.post({ type: 'cf:setMode', mode: 'edit' });
+  const typed = press('z', { ctrlKey: true }, document.getElementById('i')!);
+  press('z', { ctrlKey: true, altKey: true });
+  expect(keys()).toEqual([]);
+  expect(typed.defaultPrevented).toBe(false);
+});

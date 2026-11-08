@@ -10,11 +10,19 @@ const emit = defineEmits<{ prop: [id: string, name: string, value: string | numb
 
 const READ_ONLY: PropInfo['type'][] = ['array', 'object', 'function'];
 
-/** Number props: empty removes the attribute, anything not a number is ignored (the field reverts). */
+/** Number props: the field accepts only plain numbers; empty removes the attribute. */
 function commitNumber(id: string, name: string, text: string | null) {
-  if (text === null) return emit('prop', id, name, null);
-  const n = Number(text);
-  if (Number.isFinite(n)) emit('prop', id, name, n);
+  emit('prop', id, name, text === null ? null : Number(text));
+}
+
+/**
+ * Sends the new value, then puts the switch back on the inspected one: only a re-inspect after a
+ * successful edit changes it, so a failed edit never leaves it showing a value the code does not have.
+ */
+function toggle(e: Event, id: string, prop: PropInfo) {
+  const box = e.target as HTMLInputElement;
+  emit('prop', id, prop.name, box.checked);
+  box.checked = prop.value === true;
 }
 
 const shown = (v: PropInfo['value']) => (v === null ? '' : String(v));
@@ -36,13 +44,14 @@ const shown = (v: PropInfo['value']) => (v === null ? '' : String(v));
             :data-test="`prop-${c.id}-${p.name}`"
             :aria-label="p.name"
             :checked="p.value === true"
-            @change="emit('prop', c.id, p.name, ($event.target as HTMLInputElement).checked)"
+            @change="toggle($event, c.id, p)"
           />
           <span class="cf-switch__text">{{ p.value === true ? t('props.on') : t('props.off') }}</span>
         </label>
         <NumberField
           v-else-if="p.type === 'number'"
           unit=""
+          numeric
           :data-test="`prop-${c.id}-${p.name}`"
           :model-value="shown(p.value)"
           :label="p.name"

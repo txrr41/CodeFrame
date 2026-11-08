@@ -18,7 +18,9 @@ const emit = defineEmits<{
   tree: [tree: TreeNode[]];
   select: [node: NodeRef | null];
   hover: [node: NodeRef | null];
-  key: [key: 'Escape' | 'e'];
+  key: [key: 'Escape' | 'e' | 'undo' | 'redo'];
+  /** A runtime finished its handshake (first load or a reload): the parent re-applies its state. */
+  ready: [];
   inspected: [key: string, data: InspectData];
   textCommit: [key: string, text: string];
 }>();
@@ -92,6 +94,7 @@ function onMessage(e: MessageEvent) {
     ready.value = true;
     send({ type: 'cf:setMode', mode: props.mode });
     if (props.selectedKey) send({ type: 'cf:selectByKey', key: props.selectedKey });
+    emit('ready');
     return;
   }
   if (!ready.value) return;
@@ -112,7 +115,7 @@ function onMessage(e: MessageEvent) {
       break;
     case 'cf:key':
       // Shortcuts pressed while the focus is inside the app.
-      if (msg.key === 'Escape' || msg.key === 'e') emit('key', msg.key);
+      if (msg.key === 'Escape' || msg.key === 'e' || msg.key === 'undo' || msg.key === 'redo') emit('key', msg.key);
       break;
     case 'cf:inspected':
       if (typeof msg.key === 'string' && isInspectData(msg.data)) emit('inspected', msg.key, msg.data);

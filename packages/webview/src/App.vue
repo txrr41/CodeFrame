@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { EditOp, InspectData, Mode, NodeInfo, NodeRef, PseudoState, RuntimeInfo, SourceEntry, StatusItem, TreeNode } from '@codeframe/core';
+import type { Mode, NodeRef, RuntimeInfo, SourceEntry, StatusItem, TreeNode } from '@codeframe/core';
 import { useBridge } from './bridge';
 import { useEdit } from './edit';
 import { primaryId } from './ids';
 import { setLocale, t } from './i18n';
+import { useSelectionInspect } from './selection-inspect';
 import CanvasView from './components/CanvasView.vue';
 import CodePeek from './components/CodePeek.vue';
 import InspectorPanel from './components/InspectorPanel.vue';
@@ -31,14 +32,10 @@ const snippet = ref<Snippet | null>(null);
 const snippetError = ref<string | null>(null);
 const inspector = ref<InstanceType<typeof InspectorPanel> | null>(null);
 const canvas = ref<InstanceType<typeof CanvasView> | null>(null);
-/** Last `cf:inspected` for the selected node. */
-const inspected = ref<InspectData | null>(null);
-/** `describe` reply for the selected node (Task 10 builds its notices on it). */
-const nodeInfo = ref<NodeInfo | null>(null);
-/** Pseudo state forced on the selected node; style ops carry it. */
-const pseudoState = ref<PseudoState | null>(null);
 
 const editing = computed(() => mode.value === 'edit');
+const selection = useSelectionInspect({ selected, editing, canvas, edit });
+const { inspected, pseudoState } = selection;
 
 /** system/vite (or the Laravel app) in error means there is nothing to show in the canvas. */
 const blocking = computed(
@@ -107,51 +104,7 @@ function onTree(next: TreeNode[]) {
   // Keep the selection if its key still exists.
   if (selected.value && !findNode(selected.value.key)) selected.value = null;
   // The page changed (HMR after an edit, undo, navigation): the values shown may be stale.
-  else inspect();
-}
-
-/** Asks the runtime for the computed styles of the selected node (edit mode only). */
-function inspect() {
-  const key = selected.value?.key;
-  if (editing.value && key) canvas.value?.post({ type: 'cf:inspect', key });
-}
-
-function onInspected(key: string, data: InspectData) {
-  if (key === selected.value?.key) inspected.value = data;
-}
-
-// A new selection (or entering edit mode) reads the element again: styles from the runtime, source facts from the extension.
-watch(
-  () => [selected.value?.key, editing.value] as const,
-  ([key, isEditing], [prevKey]) => {
-    if (key !== prevKey) {
-      inspected.value = null;
-      nodeInfo.value = null;
-    }
-    // A forced state belongs to one element in edit mode: release it when either changes.
-    if ((key !== prevKey || !isEditing) && pseudoState.value) {
-      pseudoState.value = null;
-      canvas.value?.post({ type: 'cf:forceState', key: null, state: null });
-    }
-    if (!key || !isEditing) return;
-    inspect();
-    const id = primaryId(selected.value);
-    if (id) bridge.post({ type: 'describe', id });
-  },
-);
-
-function onStateChange(state: PseudoState | null) {
-  pseudoState.value = state;
-  const key = selected.value?.key ?? null;
-  canvas.value?.post({ type: 'cf:forceState', key, state });
-  // Forced styles change the computed values the panel shows.
-  inspect();
-}
-
-async function onEdit(op: EditOp) {
-  await edit.send(op);
-  // Even after a failure: the fields drop what was typed and show the real values again.
-  inspect();
+  else selection.inspect();
 }
 
 // A snippet reply that never comes must not leave the button busy after the selection changes.
@@ -184,13 +137,23 @@ function onStatusAction(action: NonNullable<StatusItem['action']>) {
   bridge.post({ type: action });
 }
 
+/** Inputs that do not take text (checkbox, color, range…) keep the shortcuts working. */
+const NOT_TEXT = new Set(['checkbox', 'radio', 'color', 'range', 'button', 'submit', 'reset', 'file', 'image']);
+
 function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true;
+  return target instanceof HTMLInputElement && !NOT_TEXT.has(target.type);
 }
 
-/** E toggles the mode; Esc (edit mode) selects the parent. True when the key was handled. */
-function shortcut(key: 'e' | 'Escape'): boolean {
+/** E toggles the mode; Esc (edit mode) selects the parent; undo/redo go to the extension. True when the key was handled. */
+function shortcut(key: 'e' | 'Escape' | 'undo' | 'redo'): boolean {
   if (snippet.value) return false;
+  if (key === 'undo' || key === 'redo') {
+    if (key === 'undo') selection.undo();
+    else selection.redo();
+    return true;
+  }
   if (key === 'e') {
     mode.value = editing.value ? 'navigate' : 'edit';
     return true;
@@ -205,10 +168,7 @@ function shortcut(key: 'e' | 'Escape'): boolean {
 function onKeydown(e: KeyboardEvent) {
   if (e.defaultPrevented || isTyping(e.target)) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') {
-    e.preventDefault();
-    if (e.shiftKey) {
-      if (edit.history.value.canRedo) edit.redo();
-    } else if (edit.history.value.canUndo) edit.undo();
+    if (shortcut(e.shiftKey ? 'redo' : 'undo')) e.preventDefault();
     return;
   }
   const isE = (e.key === 'e' || e.key === 'E') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey;
@@ -230,9 +190,6 @@ onMounted(() => {
       if (m.id !== pendingSnippet.value) return;
       pendingSnippet.value = null;
       snippet.value = { id: m.id, file: m.file, line: m.line, startLine: m.startLine, text: m.text };
-    }),
-    bridge.on('nodeInfo', (m) => {
-      if (m.id === primaryId(selected.value)) nodeInfo.value = m.info;
     }),
     bridge.on('snippetError', (m) => {
       if (m.id !== pendingSnippet.value) return;
@@ -257,8 +214,8 @@ onBeforeUnmount(() => {
       class="cf-app__top"
       :page="runtime?.appUrl ?? null"
       :history="edit.history.value"
-      @undo="edit.undo()"
-      @redo="edit.redo()"
+      @undo="selection.undo()"
+      @redo="selection.redo()"
     />
 
     <LayersPanel class="cf-app__left" :tree="tree" :entries="entries" :selected-key="selected?.key ?? null"
@@ -279,7 +236,8 @@ onBeforeUnmount(() => {
         @tree="onTree"
         @select="onRuntimeSelect"
         @key="shortcut"
-        @inspected="onInspected"
+        @inspected="selection.onInspected"
+        @ready="selection.onReady"
       />
       <p v-else class="cf-app__waiting">{{ t('canvas.waiting') }}</p>
     </main>
@@ -291,8 +249,8 @@ onBeforeUnmount(() => {
       :entries="entries"
       :data="inspected"
       :state="pseudoState"
-      @update:state="onStateChange"
-      @edit="onEdit"
+      @update:state="selection.setState"
+      @edit="selection.send"
     >
       <template #header>
         <InspectorPanel

@@ -48,7 +48,6 @@ function add(text: string) {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  height: 24px;
   padding-left: 8px;
   border: 1px solid var(--cf-input-border);
   border-radius: var(--cf-radius);
@@ -62,8 +61,8 @@ function add(text: string) {
 }
 
 .cf-classes__remove {
-  width: 22px;
-  height: 22px;
+  width: var(--cf-control-h);
+  height: var(--cf-control-h);
 }
 
 .cf-classes__remove .cf-icon {
