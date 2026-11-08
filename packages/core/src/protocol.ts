@@ -35,7 +35,9 @@ export type HostToRuntime =
   | { type: 'cf:selectByKey'; key: string | null }
   | { type: 'cf:clearHover' }
   | { type: 'cf:inspect'; key: string }
-  | { type: 'cf:forceState'; key: string | null; state: PseudoState | null };
+  | { type: 'cf:forceState'; key: string | null; state: PseudoState | null }
+  /** The last `cf:textCommit` for `key` was not written (cancelled or failed): put the old text back. */
+  | { type: 'cf:textRevert'; key: string };
 
 /** Webview para a extensão. */
 export type WebviewToExt =

@@ -35,7 +35,7 @@ const canvas = ref<InstanceType<typeof CanvasView> | null>(null);
 
 const editing = computed(() => mode.value === 'edit');
 const selection = useSelectionInspect({ selected, editing, canvas, edit, entries });
-const { inspected, nodeInfo, pseudoState, pending, failure } = selection;
+const { inspected, nodeInfo, pseudoState, ask, failure } = selection;
 
 /** system/vite (or the Laravel app) in error means there is nothing to show in the canvas. */
 const blocking = computed(
@@ -139,10 +139,11 @@ function openCode(id: string) {
   if (e) bridge.post({ type: 'openInEditor', file: e.file, line: e.line, column: e.column });
 }
 
-/** Text typed in the canvas is written on the element's own template. */
+/** Text typed in the canvas is written on the element's own template; without one it is explained and reverted. */
 function onTextCommit(key: string, text: string) {
-  const id = findNode(key)?.ownId;
-  if (id) void selection.send({ kind: 'setText', id, text });
+  const node = findNode(key);
+  if (node?.ownId) void selection.send({ kind: 'setText', id: node.ownId, text }, key);
+  else selection.rejectText(key, text, node?.useIds[0]);
 }
 
 function onStatusAction(action: NonNullable<StatusItem['action']>) {
@@ -264,7 +265,7 @@ onBeforeUnmount(() => {
       :data="inspected"
       :info="nodeInfo"
       :failure="failure"
-      :pending="pending"
+      :ask="ask"
       :state="pseudoState"
       @update:state="selection.setState"
       @edit="selection.send"

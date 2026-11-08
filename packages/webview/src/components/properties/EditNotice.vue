@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import type { EditOp, InspectData, NodeInfo, NodeRef, SourceEntry } from '@codeframe/core';
 import { t } from '../../i18n';
 import { primaryId } from '../../ids';
-import type { EditFailureInfo } from '../../selection-inspect';
+import type { EditFailureInfo, PendingAsk } from '../../selection-inspect';
 
 const props = defineProps<{
   node: NodeRef;
@@ -12,12 +12,12 @@ const props = defineProps<{
   info: NodeInfo | null;
   components: InspectData['components'];
   failure: EditFailureInfo | null;
-  /** Ops waiting for the v-for warning. */
-  pending: EditOp[];
+  /** What held ops wait for; null when nothing is held. */
+  ask: PendingAsk | null;
 }>();
 const emit = defineEmits<{
-  confirmFor: [];
-  cancelFor: [];
+  confirm: [];
+  cancel: [];
   dismiss: [];
   edit: [op: EditOp];
   openCode: [id: string];
@@ -26,6 +26,29 @@ const emit = defineEmits<{
 type Notice = { kind: string; text: string; hint?: string; codeId?: string };
 
 const mainId = computed(() => primaryId(props.node));
+
+/** The question about held ops: v-for and/or "changes the N uses". */
+const askText = computed(() => {
+  const a = props.ask;
+  if (!a) return [];
+  const lines: string[] = [];
+  if (a.forItem) lines.push(t('notice.for'));
+  if (a.scope) lines.push(t('scope.confirm', { name: a.scope.name, count: a.scope.count }));
+  return lines;
+});
+const confirmLabel = computed(() => (props.ask?.scope ? t('scope.confirmYes', { count: props.ask.scope.count }) : t('notice.forConfirm')));
+
+/** The edit is held right after Enter: move the focus to the answer. */
+const confirmButton = ref<HTMLButtonElement | null>(null);
+watch(
+  () => props.ask,
+  (ask, prev) => {
+    if (ask && !prev) void nextTick(() => confirmButton.value?.focus());
+  },
+);
+
+/** The component this node is the use of (its root), when the runtime reported it. */
+const useComponent = computed(() => props.components.find((c) => c.id === props.node.useIds[0]) ?? null);
 
 /** The expression a dynamic text comes from: from the failed setText, else from `describe`. */
 const textFailure = computed(() => {
@@ -41,8 +64,8 @@ const textExpression = computed(() => {
 /** `title`, `props.title` or `$props.title` naming a prop of the component this node is the root of. */
 const textProp = computed(() => {
   const expr = textExpression.value?.trim();
-  const component = props.components[0];
-  if (!expr || !component || !props.node.useIds.length) return null;
+  const component = useComponent.value;
+  if (!expr || !component) return null;
   const name = expr.replace(/^\$?props\./, '');
   return component.props.some((p) => p.name === name) ? name : null;
 });
@@ -84,6 +107,9 @@ const notices = computed<Notice[]>(() => {
   return out;
 });
 
+/** "Open in code" only for an element the map knows. */
+const codeId = (id: string) => (props.entries[id] ? id : undefined);
+
 /** A failed edit, unless the text notice above already explains it. */
 const failureNotice = computed<Notice | null>(() => {
   const f = props.failure;
@@ -96,25 +122,30 @@ const failureNotice = computed<Notice | null>(() => {
     case 'notFound':
       return { kind: 'failure', text: t(`fail.${f.reason}`) };
     case 'dynamic':
-      return { kind: 'failure', text: f.detail ? t('notice.textExpr', { expression: f.detail }) : t('fail.dynamic'), codeId: f.op.id };
+      return { kind: 'failure', text: f.detail ? t('notice.textExpr', { expression: f.detail }) : t('fail.dynamic'), codeId: codeId(f.op.id) };
     default:
-      return { kind: 'failure', text: t(`fail.${f.reason}`), codeId: f.op.id };
+      return { kind: 'failure', text: t(`fail.${f.reason}`), codeId: codeId(f.op.id) };
   }
 });
 
 function editSource() {
-  const id = props.node.useIds[0];
+  const id = useComponent.value?.id;
   if (id && textProp.value && sourceText.value !== null) emit('edit', { kind: 'setProp', id, name: textProp.value, value: sourceText.value });
 }
 </script>
 
 <template>
-  <div v-if="pending.length || notices.length || failureNotice" class="cf-notices" data-test="notices">
-    <div v-if="pending.length" class="cf-notice cf-notice--warn" role="alert" data-test="notice-for">
-      <p class="cf-notice__text">{{ t('notice.for') }}</p>
-      <div class="cf-notice__actions">
-        <button type="button" class="cf-btn cf-btn--primary" data-test="notice-for-confirm" @click="emit('confirmFor')">{{ t('notice.forConfirm') }}</button>
-        <button type="button" class="cf-btn" data-test="notice-for-cancel" @click="emit('cancelFor')">{{ t('notice.cancel') }}</button>
+  <div class="cf-notices" :class="{ 'cf-notices--filled': ask || notices.length || failureNotice }" data-test="notices">
+    <!-- Polite live region present before the question, so screen readers announce it. -->
+    <div aria-live="polite" class="cf-notices__live" data-test="notices-live">
+      <div v-if="ask" class="cf-notice cf-notice--warn" role="status" data-test="notice-pending">
+        <p v-for="line in askText" :key="line" class="cf-notice__text">{{ line }}</p>
+        <div class="cf-notice__actions">
+          <button ref="confirmButton" type="button" class="cf-btn cf-btn--primary" data-test="notice-pending-confirm" @click="emit('confirm')">
+            {{ confirmLabel }}
+          </button>
+          <button type="button" class="cf-btn" data-test="notice-pending-cancel" @click="emit('cancel')">{{ t('notice.cancel') }}</button>
+        </div>
       </div>
     </div>
 
@@ -150,10 +181,14 @@ function editSource() {
 </template>
 
 <style scoped>
-.cf-notices {
+.cf-notices,
+.cf-notices__live {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.cf-notices--filled {
   padding: 8px 12px;
   border-top: 1px solid var(--cf-border);
 }

@@ -7,6 +7,7 @@ export type BridgeHandlers = {
   onModeChange?: (mode: Mode) => void;
   onInspect?: (key: string) => void;
   onForceState?: (key: string | null, state: PseudoState | null) => void;
+  onTextRevert?: (key: string) => void;
 };
 
 export type Bridge = {
@@ -40,6 +41,8 @@ function parseHostMessage(data: unknown): HostToRuntime | null {
         ? { type: 'cf:forceState', key: m.key, state: m.state }
         : null;
     }
+    case 'cf:textRevert':
+      return typeof m.key === 'string' ? { type: 'cf:textRevert', key: m.key } : null;
     default:
       return null;
   }
@@ -94,6 +97,9 @@ export function createBridge(win: Window, token: string, handlers: BridgeHandler
       case 'cf:forceState':
         // Only meaningful while editing; navigating must not leave the app in a forced state.
         if (mode === 'edit') handlers.onForceState?.(msg.key, msg.state);
+        break;
+      case 'cf:textRevert':
+        handlers.onTextRevert?.(msg.key);
         break;
     }
   };

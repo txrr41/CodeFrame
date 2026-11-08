@@ -88,6 +88,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
       sendInspected(key, el);
       inspectWatcher.watch(key, el);
     },
+    onTextRevert: (key) => textEditor?.revert(key),
     onForceState: (key, state) => {
       const el = key === null ? null : (picker?.elementByKey(key) ?? null);
       forcedKey = el && state ? key : null;

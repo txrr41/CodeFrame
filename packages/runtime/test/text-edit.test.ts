@@ -166,3 +166,34 @@ describe('inline text editing', () => {
     expect(keys.map((m) => m.key)).toEqual(['e', 'Escape']);
   });
 });
+
+describe('cf:textRevert', () => {
+  it('puts back the text from before the commit, with the same Text node', () => {
+    const node = h1().firstChild as Text;
+    dbl(h1());
+    node.data = 'Bye';
+    key(h1(), 'Enter');
+    expect(h1().textContent).toBe('Bye');
+    env.post({ type: 'cf:textRevert', key: 'headaaaa#0' });
+    expect(h1().textContent).toBe('Hello');
+    expect(h1().firstChild).toBe(node);
+  });
+
+  it('restores replaced children too, and only once', () => {
+    const node = h1().firstChild as Text;
+    dbl(h1());
+    h1().textContent = 'Bye';
+    key(h1(), 'Enter');
+    env.post({ type: 'cf:textRevert', key: 'headaaaa#0' });
+    expect(h1().firstChild).toBe(node);
+    expect(h1().textContent).toBe('Hello');
+    node.data = 'Later';
+    env.post({ type: 'cf:textRevert', key: 'headaaaa#0' });
+    expect(h1().textContent).toBe('Later');
+  });
+
+  it('ignores a key with no pending commit', () => {
+    env.post({ type: 'cf:textRevert', key: 'otheraaa#0' });
+    expect(document.querySelector('i')!.textContent).toBe('x');
+  });
+});

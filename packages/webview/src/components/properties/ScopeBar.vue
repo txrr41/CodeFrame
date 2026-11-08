@@ -1,11 +1,7 @@
-<script lang="ts">
-/** Component files whose "change every use" was confirmed (once per session, per webview). */
-const confirmed = new Set<string>();
-</script>
-
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import type { ScopeTarget } from '@codeframe/edit-engine/scope';
+import { componentName, confirmedComponents } from '../../confirmations';
 import { t } from '../../i18n';
 
 const props = defineProps<{ targets: ScopeTarget[] }>();
@@ -18,8 +14,7 @@ watch(
   () => props.targets,
   () => (asking.value = null),
 );
-
-const componentName = (file: string) => (file.split('/').pop() ?? file).replace(/\.vue$/, '');
+const confirmButton = ref<HTMLButtonElement | null>(null);
 
 function label(target: ScopeTarget): string {
   if (target.scope === 'instance') return t('scope.instance');
@@ -40,8 +35,11 @@ function pick(index: number) {
     asking.value = null;
     return;
   }
-  if (target.usages > 1 && !confirmed.has(target.file)) asking.value = index;
-  else {
+  if (target.usages > 1 && !confirmedComponents.has(target.file)) {
+    asking.value = index;
+    // The answer is the next step: take the focus there.
+    void nextTick(() => confirmButton.value?.focus());
+  } else {
     asking.value = null;
     chosen.value = index;
   }
@@ -52,7 +50,7 @@ function confirm() {
   const target = index === null ? undefined : props.targets[index];
   asking.value = null;
   if (!target || index === null) return;
-  confirmed.add(target.file);
+  confirmedComponents.add(target.file);
   chosen.value = index;
 }
 </script>
@@ -72,13 +70,16 @@ function confirm() {
         {{ label(target) }}
       </button>
     </div>
-    <div v-if="question" class="cf-scope__confirm" role="alert" data-test="scope-confirm-box">
-      <p class="cf-scope__question">{{ question }}</p>
-      <div class="cf-scope__actions">
-        <button type="button" class="cf-btn cf-btn--primary" data-test="scope-confirm" @click="confirm">
-          {{ t('scope.confirmYes', { count: targets[asking!]?.usages ?? 0 }) }}
-        </button>
-        <button type="button" class="cf-btn" data-test="scope-cancel" @click="asking = null">{{ t('notice.cancel') }}</button>
+    <!-- Polite live region present before the question, so screen readers announce it. -->
+    <div aria-live="polite" data-test="scope-live">
+      <div v-if="question" class="cf-scope__confirm" role="status" data-test="scope-confirm-box">
+        <p class="cf-scope__question">{{ question }}</p>
+        <div class="cf-scope__actions">
+          <button ref="confirmButton" type="button" class="cf-btn cf-btn--primary" data-test="scope-confirm" @click="confirm">
+            {{ t('scope.confirmYes', { count: targets[asking!]?.usages ?? 0 }) }}
+          </button>
+          <button type="button" class="cf-btn" data-test="scope-cancel" @click="asking = null">{{ t('notice.cancel') }}</button>
+        </div>
       </div>
     </div>
   </div>

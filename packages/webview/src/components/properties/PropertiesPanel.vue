@@ -3,7 +3,7 @@ import { computed, provide, ref, watch } from 'vue';
 import type { EditOp, InspectData, NodeInfo, NodeRef, PseudoState, SourceEntry, StyleProp } from '@codeframe/core';
 import { scopeTargets } from '@codeframe/edit-engine/scope';
 import { t } from '../../i18n';
-import type { EditFailureInfo } from '../../selection-inspect';
+import type { EditFailureInfo, PendingAsk } from '../../selection-inspect';
 import AppearanceSection from './AppearanceSection.vue';
 import ClassesSection from './ClassesSection.vue';
 import EditNotice from './EditNotice.vue';
@@ -24,8 +24,8 @@ const props = defineProps<{
   /** `describe` reply for the selected node. */
   info: NodeInfo | null;
   failure: EditFailureInfo | null;
-  /** Ops waiting for the v-for warning. */
-  pending: EditOp[];
+  /** What held ops wait for (v-for item, component with more than one use); null when none. */
+  ask: PendingAsk | null;
 }>();
 const state = defineModel<PseudoState | null>('state', { required: true });
 const emit = defineEmits<{
@@ -38,14 +38,25 @@ const emit = defineEmits<{
 
 /** Where an edit can land (spec 7.2.1); the first one is the default. */
 const targets = computed(() => (props.node ? scopeTargets(props.node, props.entries) : []));
-/** Index of the target the user picked in the scope bar; back to the default on a new selection. */
-const chosen = ref(0);
+/**
+ * Id of the target picked in the scope bar; null is the default. Back to the default on a new selection
+ * or when that target is no longer offered (it never comes back by itself).
+ */
+const chosenId = ref<string | null>(null);
 watch(
   () => props.node?.key,
-  () => (chosen.value = 0),
+  () => (chosenId.value = null),
 );
+watch(targets, (list) => {
+  if (chosenId.value !== null && !list.some((t) => t.id === chosenId.value)) chosenId.value = null;
+});
 /** Where ops land. */
-const target = computed(() => targets.value[chosen.value] ?? targets.value[0] ?? null);
+const target = computed(() => targets.value.find((t) => t.id === chosenId.value) ?? targets.value[0] ?? null);
+/** The scope bar works with indexes. */
+const chosen = computed({
+  get: () => Math.max(0, targets.value.findIndex((t) => t.id === target.value?.id)),
+  set: (i: number) => (chosenId.value = i === 0 ? null : (targets.value[i]?.id ?? null)),
+});
 
 const revision = ref(0);
 provide(INSPECT_REVISION, revision);
@@ -79,9 +90,9 @@ function setProp(id: string, name: string, value: string | number | boolean | nu
         :info="info"
         :components="data?.components ?? []"
         :failure="failure"
-        :pending="pending"
-        @confirm-for="emit('confirmPending')"
-        @cancel-for="emit('cancelPending')"
+        :ask="ask"
+        @confirm="emit('confirmPending')"
+        @cancel="emit('cancelPending')"
         @dismiss="emit('dismissFailure')"
         @edit="emit('edit', $event)"
         @open-code="emit('openCode', $event)"

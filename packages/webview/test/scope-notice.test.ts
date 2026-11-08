@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STYLE_PROPS, type InspectData, type NodeInfo, type SourceEntry, type TreeNode } from '@codeframe/core';
 import App from '../src/App.vue';
+import { resetConfirmations } from '../src/confirmations';
 import { t } from '../src/i18n';
 import { posted } from './vscode-stub';
 
@@ -22,6 +23,7 @@ const tree: TreeNode[] = [
       leaf('vvvvvvv#0', undefined, ['vvvvvvv']),
       leaf('ddddddd#0', 'ddddddd'),
       leaf('ggggggg#0', 'ggggggg'),
+      leaf('innerxx#0', 'innerxx'),
     ],
   },
 ];
@@ -52,6 +54,9 @@ const entries: SourceEntry[] = [
   entry('ddddddd', 'span', 18),
   // A second v-for item: the warning is answered once per element per session.
   entry('ggggggg', 'li', 20, { inFor: true }),
+  // An element inside Chip.vue, a component used 3 times.
+  entry('innerxx', 'span', 4, { file: 'src/components/Chip.vue' }),
+  ...[1, 2, 3].map((n) => entry(`chip00${n}`, 'Chip', 30 + n, { kind: 'component' })),
 ];
 
 function styles(): InspectData['styles'] {
@@ -81,7 +86,11 @@ const edits = () => posted.filter((m): m is { type: 'edit'; requestId: number; o
 const ops = () => edits().map((m) => m.op);
 
 const cardData = data({
-  components: [{ id: 'bbbbbbb', name: 'BaseCard', props: [{ name: 'title', type: 'string', required: false, value: 'Old' }] }],
+  components: [
+    // An inner component first: the prop must come from the component this node is the use of.
+    { id: 'nested1', name: 'Inner', props: [{ name: 'title', type: 'string', required: false, value: 'X' }] },
+    { id: 'bbbbbbb', name: 'BaseCard', props: [{ name: 'title', type: 'string', required: false, value: 'Old' }] },
+  ],
 });
 
 describe('scope and notices', () => {
@@ -90,6 +99,7 @@ describe('scope and notices', () => {
     w?.unmount();
     w = undefined;
     posted.length = 0;
+    resetConfirmations();
   });
 
   async function select(key: string, inspected: InspectData = data()) {
@@ -136,14 +146,20 @@ describe('scope and notices', () => {
 
   it('warns before editing a v-for item', async () => {
     const { w } = await select('fffffff#0');
-    expect(w.find('[data-test=notice-for]').exists()).toBe(false);
+    expect(w.find('[data-test=notice-pending]').exists()).toBe(false);
+    // The polite live region exists before any message appears.
+    expect(w.get('[data-test=notices-live]').attributes('aria-live')).toBe('polite');
     await setWidth(w, '10');
     expect(ops()).toEqual([]);
-    expect(w.get('[data-test=notice-for]').text()).toContain(t('notice.for'));
-    await w.get('[data-test=notice-for-confirm]').trigger('click');
+    const notice = w.get('[data-test=notice-pending]');
+    expect(notice.text()).toContain(t('notice.for'));
+    expect(notice.attributes('role')).toBe('status');
+    expect(w.get('[data-test=notices-live]').find('[data-test=notice-pending]').exists()).toBe(true);
+    expect(document.activeElement).toBe(w.get('[data-test=notice-pending-confirm]').element);
+    await w.get('[data-test=notice-pending-confirm]').trigger('click');
     await flushPromises();
     expect(ops()).toEqual([{ kind: 'setStyle', id: 'fffffff', property: 'width', value: '10px', state: null }]);
-    expect(w.find('[data-test=notice-for]').exists()).toBe(false);
+    expect(w.find('[data-test=notice-pending]').exists()).toBe(false);
     // Only the first edit of the element asks.
     await setWidth(w, '20');
     expect(ops()).toHaveLength(2);
@@ -152,10 +168,10 @@ describe('scope and notices', () => {
   it('cancelling the v-for warning sends nothing', async () => {
     const { w } = await select('ggggggg#0');
     await setWidth(w, '10');
-    await w.get('[data-test=notice-for-cancel]').trigger('click');
+    await w.get('[data-test=notice-pending-cancel]').trigger('click');
     await flushPromises();
     expect(ops()).toEqual([]);
-    expect(w.find('[data-test=notice-for]').exists()).toBe(false);
+    expect(w.find('[data-test=notice-pending]').exists()).toBe(false);
   });
 
   it('cf:textCommit sends setText on the ownId', async () => {
@@ -166,14 +182,20 @@ describe('scope and notices', () => {
   });
 
   it('a text from a prop: the dynamic failure offers "Edit at the source", which sends setProp on the use', async () => {
-    const { w, fromRuntime } = await select('bbbbbbb#0', cardData);
+    const { w, fromRuntime, runtimePost } = await select('bbbbbbb#0', cardData);
     ext({ type: 'nodeInfo', id: 'ccccccc', info: info({ text: { source: 'interpolation', value: null, expression: 'title' } }) });
     await flushPromises();
     expect(w.get('[data-test=notice-text]').text()).toContain(t('notice.textProp', { name: 'title' }));
     fromRuntime({ type: 'cf:textCommit', key: 'bbbbbbb#0', text: 'New title' });
     await flushPromises();
+    // The text lives in BaseCard.vue, used 7 times: it asks first.
+    await w.get('[data-test=notice-pending-confirm]').trigger('click');
+    await flushPromises();
     expect(ops()).toEqual([{ kind: 'setText', id: 'ccccccc', text: 'New title' }]);
+    runtimePost.mockClear();
     await reply(false, 'dynamic', 'title');
+    // The text typed in the canvas was not written: the app shows the old one again.
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:textRevert', key: 'bbbbbbb#0' }, 'http://localhost:5173');
     await w.get('[data-test=notice-edit-source]').trigger('click');
     await flushPromises();
     expect(ops().at(-1)).toEqual({ kind: 'setProp', id: 'bbbbbbb', name: 'title', value: 'New title' });
@@ -205,6 +227,69 @@ describe('scope and notices', () => {
 
     ctx = await select('vvvvvvv#0');
     expect(ctx.w.get('[data-test=notice-library]').text()).toContain(t('notice.vuetify'));
+  });
+
+  it('a text commit on a 7-use component root asks first; cancelling reverts the text in the app', async () => {
+    const { w, fromRuntime, runtimePost } = await select('bbbbbbb#0', cardData);
+    fromRuntime({ type: 'cf:textCommit', key: 'bbbbbbb#0', text: 'All' });
+    await flushPromises();
+    expect(ops()).toEqual([]);
+    expect(w.get('[data-test=notice-pending]').text()).toContain(t('scope.confirm', { name: 'BaseCard', count: 7 }));
+    expect(w.get('[data-test=notice-pending]').text()).not.toContain(t('notice.for'));
+    await w.get('[data-test=notice-pending-cancel]').trigger('click');
+    await flushPromises();
+    expect(ops()).toEqual([]);
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:textRevert', key: 'bbbbbbb#0' }, 'http://localhost:5173');
+  });
+
+  it('a style edit on an element inside a 3-use component asks first, then not again', async () => {
+    const { w } = await select('innerxx#0');
+    expect(w.get('[data-test=scope]').text()).toContain(t('scope.component', { name: 'Chip', count: 3 }));
+    await setWidth(w, '10');
+    expect(ops()).toEqual([]);
+    expect(w.get('[data-test=notice-pending]').text()).toContain(t('scope.confirm', { name: 'Chip', count: 3 }));
+    await w.get('[data-test=notice-pending-confirm]').trigger('click');
+    await flushPromises();
+    expect(ops()).toEqual([{ kind: 'setStyle', id: 'innerxx', property: 'width', value: '10px', state: null }]);
+    await reply(true);
+    await setWidth(w, '20');
+    expect(ops()).toHaveLength(2);
+    expect(w.find('[data-test=notice-pending]').exists()).toBe(false);
+  });
+
+  it('a text commit on a library component explains why and reverts the text', async () => {
+    const { w, fromRuntime, runtimePost } = await select('vvvvvvv#0');
+    runtimePost.mockClear();
+    fromRuntime({ type: 'cf:textCommit', key: 'vvvvvvv#0', text: 'Go' });
+    await flushPromises();
+    expect(ops()).toEqual([]);
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:textRevert', key: 'vvvvvvv#0' }, 'http://localhost:5173');
+    expect(w.find('[data-test=notice-failure]').exists()).toBe(true);
+    expect(w.get('[data-test=notice-library]').text()).toContain(t('notice.vuetify'));
+  });
+
+  it('a failed setText reverts the text in the app', async () => {
+    const { fromRuntime, runtimePost } = await select('aaaaaaa#0');
+    fromRuntime({ type: 'cf:textCommit', key: 'aaaaaaa#0', text: 'Buy' });
+    await flushPromises();
+    runtimePost.mockClear();
+    await reply(false, 'dirty');
+    expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:textRevert', key: 'aaaaaaa#0' }, 'http://localhost:5173');
+  });
+
+  it('the scope choice goes back to the default when the chosen target goes away', async () => {
+    const { w } = await select('bbbbbbb#0', cardData);
+    await w.get('[data-test=scope-component]').trigger('click');
+    expect(document.activeElement).toBe(w.get('[data-test=scope-confirm]').element);
+    expect(w.get('[data-test=scope-confirm-box]').attributes('role')).toBe('status');
+    await w.get('[data-test=scope-confirm]').trigger('click');
+    ext({ type: 'map', entries: entries.filter((e) => e.id !== 'ccccccc') });
+    await flushPromises();
+    ext({ type: 'map', entries });
+    await flushPromises();
+    expect(w.get('[data-test=scope-instance]').attributes('aria-pressed')).toBe('true');
+    await setWidth(w, '10');
+    expect(ops().at(-1)).toEqual(expect.objectContaining({ id: 'bbbbbbb' }));
   });
 
   it('switching to "Component · 7 uses" asks first, once per session', async () => {
