@@ -1,8 +1,8 @@
 import MagicString from 'magic-string';
-import type { EditFailure, EditOp, SourceEntry } from '@codeframe/core';
+import type { EditFailure, EditOp, SourceEntry, StructureOp } from '@codeframe/core';
 import { locate, describeNode, type AstNode, type Located } from './locate.js';
 
-export type EditResult = { ok: true; text: string } | { ok: false; reason: EditFailure; detail: string | null };
+export type EditResult = { ok: true; text: string; select?: number; unusedImport?: string } | { ok: false; reason: EditFailure; detail: string | null };
 
 const ATTRIBUTE = 6;
 const DIRECTIVE = 7;
@@ -201,9 +201,7 @@ function editClass(ms: MagicString, loc: Located, className: string, add: boolea
   else rewriteClasses(ms, loc, [className], null);
 }
 
-export function applyNodeOp(source: string, entry: SourceEntry, op: Exclude<EditOp, { kind: 'setStyle' }>): EditResult {
-  // Structure operations are implemented by later tasks.
-  if (op.kind !== 'setText' && op.kind !== 'setProp' && op.kind !== 'addClass' && op.kind !== 'removeClass') return fail('unsupported');
+export function applyNodeOp(source: string, entry: SourceEntry, op: Exclude<EditOp, { kind: 'setStyle' } | StructureOp>): EditResult {
   const loc = locate(source, entry);
   if ('fail' in loc) return fail(loc.fail);
   if (op.kind === 'addClass' || op.kind === 'removeClass') {
