@@ -14,7 +14,7 @@ const rect = (el: Element, x: number, y: number, width: number, height: number) 
   ((el as HTMLElement).getBoundingClientRect = () => ({ x, y, width, height, left: x, top: y, right: x + width, bottom: y + height }) as DOMRect);
 const q = (s: string) => document.querySelector(s)!;
 const mouse = (type: string, target: Element | Window, x: number, y: number, init: MouseEventInit = {}) => {
-  const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, ...init });
+  const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointermove' ? 1 : 0, ...init });
   target.dispatchEvent(ev);
   return ev;
 };
@@ -101,4 +101,79 @@ it('ignores pointerdown outside the selected element', async () => {
   mouse('pointermove', window, 10, 90);
   await vi.advanceTimersByTimeAsync(20);
   expect(sent('cf:dragOver')).toEqual([]);
+});
+
+const startDrag = async () => {
+  edit();
+  mouse('pointerdown', q('[data-cf=p1]'), 10, 10);
+  mouse('pointermove', window, 10, 53);
+  await vi.advanceTimersByTimeAsync(20);
+  env.parentPost.mockClear();
+};
+const nullOver = { type: 'cf:dragOver', key: 'p1#0', slot: null };
+
+it('pointercancel mid-drag sends a null dragOver and later moves send nothing', async () => {
+  await startDrag();
+  window.dispatchEvent(new Event('pointercancel'));
+  expect(sent('cf:dragOver')).toEqual([nullOver]);
+  mouse('pointermove', window, 10, 60);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(sent('cf:dragOver')).toHaveLength(1);
+});
+
+it('a pointermove with no button held ends the drag with a null dragOver', async () => {
+  await startDrag();
+  mouse('pointermove', window, 10, 60, { buttons: 0 });
+  expect(sent('cf:dragOver')).toEqual([nullOver]);
+});
+
+it('a click after a drag ended without one still selects once the timer passed', async () => {
+  await startDrag();
+  mouse('pointerup', window, 10, 53);
+  await vi.advanceTimersByTimeAsync(400);
+  mouse('click', q('[data-cf=p1]'), 10, 10);
+  expect(sent('cf:select')).toHaveLength(1);
+});
+
+it('a pointerdown clears a stale swallow', async () => {
+  await startDrag();
+  mouse('pointerup', window, 10, 53);
+  mouse('pointerdown', q('[data-cf=p2]'), 10, 60);
+  mouse('pointerup', window, 10, 60);
+  mouse('click', q('[data-cf=p2]'), 10, 60);
+  expect(sent('cf:select')).toHaveLength(1);
+});
+
+it('after a drag, a click in navigate mode is not prevented', async () => {
+  await startDrag();
+  mouse('pointerup', window, 10, 53);
+  env.post({ type: 'cf:setMode', mode: 'navigate' });
+  expect(mouse('click', q('[data-cf=p1]'), 10, 10).defaultPrevented).toBe(false);
+});
+
+it('switching mode mid-drag sends a null dragOver', async () => {
+  await startDrag();
+  env.post({ type: 'cf:setMode', mode: 'navigate' });
+  dragger.cancel();
+  expect(sent('cf:dragOver')).toEqual([nullOver]);
+});
+
+it('a mode switch seen on the next move also ends the drag', async () => {
+  await startDrag();
+  env.post({ type: 'cf:setMode', mode: 'navigate' });
+  mouse('pointermove', window, 10, 60);
+  expect(sent('cf:dragOver')).toEqual([nullOver]);
+});
+
+it('dragstart is prevented during a session only', async () => {
+  edit();
+  const p1 = q('[data-cf=p1]');
+  const ev = () => {
+    const e = new Event('dragstart', { bubbles: true, cancelable: true });
+    p1.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  expect(ev()).toBe(false);
+  mouse('pointerdown', p1, 10, 10);
+  expect(ev()).toBe(true);
 });

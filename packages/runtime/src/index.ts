@@ -40,6 +40,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
 
   let picker: Picker | undefined;
   let textEditor: TextEditor | undefined;
+  let dragger: ReturnType<typeof createDragger> | undefined;
   let treeTimer: ReturnType<typeof setTimeout> | undefined;
   let pendingSince: number | undefined;
 
@@ -79,6 +80,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     onSelectByKey: (key) => picker?.selectByKey(key),
     onClearHover: () => picker?.clearHover(),
     onModeChange: (mode) => {
+      dragger?.cancel();
       if (mode === 'navigate') {
         textEditor?.cancel();
         picker?.clearHover();
@@ -117,7 +119,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     (t) => textEditor!.isEditing(t),
   );
   let selectedKey: string | null = null;
-  const dragger = createDragger(win, bridge, {
+  dragger = createDragger(win, bridge, {
     selected: () => (selectedKey ? (picker?.elementByKey(selectedKey) ?? null) : null),
     keyOf: (el) => picker?.keyOf(el) ?? null,
     isEditing: (t) => textEditor!.isEditing(t),
@@ -135,7 +137,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     treeObserver.disconnect();
     inspectWatcher.stop();
     stopKeys();
-    dragger.dispose();
+    dragger?.dispose();
     textEditor?.dispose();
     picker?.dispose();
     bridge.dispose();
