@@ -113,6 +113,12 @@ const TAGS = new Set<string>(INSERT_TAGS);
 const isPlacement = (v: unknown): v is Placement => isStr(v) && PLACEMENTS.has(v);
 const isIdentifier = (v: unknown): v is string => isStr(v) && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(v);
 
+/** Relative `/`-separated path of safe segments ending in `.vue`; it ends up inside an `import '...'`. */
+function isSafeVuePath(v: unknown): v is string {
+  if (!isStr(v) || !v.endsWith('.vue')) return false;
+  return v.split('/').every((seg) => /^[A-Za-z0-9_@.-]+$/.test(seg) && seg !== '.' && seg !== '..');
+}
+
 function parseInsertNode(raw: unknown): InsertNode | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const n = raw as Record<string, unknown>;
@@ -124,7 +130,7 @@ function parseInsertNode(raw: unknown): InsertNode | null {
   if (n.type === 'component') {
     if (!isStr(n.name) || !/^[A-Za-z][A-Za-z0-9-]*$/.test(n.name)) return null;
     const file = n.file ?? null;
-    return file === null || (isStr(file) && file.endsWith('.vue')) ? { type: 'component', name: n.name, file } : null;
+    return file === null || isSafeVuePath(file) ? { type: 'component', name: n.name, file } : null;
   }
   return null;
 }

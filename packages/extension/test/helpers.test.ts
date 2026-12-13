@@ -155,3 +155,14 @@ describe('parseWebviewMessage insert', () => {
     expect(p({ kind: 'removeImport', name: 'a b' })).toBeNull();
   });
 });
+
+describe('insert node.file safety', () => {
+  const withFile = (file: unknown) => parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'insert', id: 'x', position: 'inside', node: { type: 'component', name: 'A', file } } });
+  it('rejects unsafe paths', () => {
+    for (const f of ["a'; evil(); //.vue", '../x.vue', 'src/../x.vue', '/abs/x.vue', 'C:/x.vue', 'src\\x.vue', 'src/my file.vue', 'src/x\n.vue', './x.vue']) expect(withFile(f), f).toBeNull();
+  });
+  it('accepts a relative path and null', () => {
+    expect(withFile('src/components/BaseButton.vue')).not.toBeNull();
+    expect(withFile(null)).not.toBeNull();
+  });
+});
