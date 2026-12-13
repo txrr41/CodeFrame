@@ -169,6 +169,24 @@ describe('properties panel', () => {
 
   it('classes: remove and add', async () => {
     const { w } = await select('aaaaaaa#0');
+    // Final review I4: only tokens of the target's class attribute (from `describe`) can be removed.
+    ext({
+      type: 'nodeInfo',
+      id: 'aaaaaaa',
+      info: {
+        tag: 'button',
+        isComponent: false,
+        text: { source: 'static', value: 'Hi', expression: null },
+        attrs: [],
+        staticClasses: ['btn'],
+        dynamicClass: false,
+        dynamicStyle: false,
+        inFor: false,
+        inIf: false,
+        inSlot: false,
+      },
+    });
+    await flushPromises();
     await w.get('[data-test=class-remove-btn]').trigger('click');
     const add = w.get('[data-test=class-add]');
     await add.setValue('primary');

@@ -257,15 +257,17 @@ describe('scope and notices', () => {
     expect(w.find('[data-test=notice-pending]').exists()).toBe(false);
   });
 
-  it('a text commit on a library component explains why and reverts the text', async () => {
+  // Final review I2: a library component has no template of its own; its text is the content at the use site.
+  it('a text commit on a library component is written at its use site; a refusal reverts the text', async () => {
     const { w, fromRuntime, runtimePost } = await select('vvvvvvv#0');
-    runtimePost.mockClear();
     fromRuntime({ type: 'cf:textCommit', key: 'vvvvvvv#0', text: 'Go' });
     await flushPromises();
-    expect(ops()).toEqual([]);
+    expect(ops()).toEqual([{ kind: 'setText', id: 'vvvvvvv', text: 'Go' }]);
+    expect(w.get('[data-test=notice-library]').text()).toContain(t('notice.vuetify'));
+    runtimePost.mockClear();
+    await reply(false, 'unsupported');
     expect(runtimePost).toHaveBeenCalledWith({ type: 'cf:textRevert', key: 'vvvvvvv#0' }, 'http://localhost:5173');
     expect(w.find('[data-test=notice-failure]').exists()).toBe(true);
-    expect(w.get('[data-test=notice-library]').text()).toContain(t('notice.vuetify'));
   });
 
   it('a failed setText reverts the text in the app', async () => {

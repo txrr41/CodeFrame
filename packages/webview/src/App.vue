@@ -35,7 +35,9 @@ const canvas = ref<InstanceType<typeof CanvasView> | null>(null);
 
 const editing = computed(() => mode.value === 'edit');
 const selection = useSelectionInspect({ selected, editing, canvas, edit, entries });
-const { inspected, nodeInfo, pseudoState, ask, failure } = selection;
+const { inspected, nodeInfo, infos, overridden, pseudoState, ask, failure } = selection;
+/** Id picked in the scope bar for the selected node; null is the default target. */
+const scopeChoice = ref<string | null>(null);
 
 /** system/vite (or the Laravel app) in error means there is nothing to show in the canvas. */
 const blocking = computed(
@@ -113,6 +115,7 @@ watch(
   () => {
     pendingSnippet.value = null;
     snippetError.value = null;
+    scopeChoice.value = null;
   },
 );
 
@@ -139,11 +142,24 @@ function openCode(id: string) {
   if (e) bridge.post({ type: 'openInEditor', file: e.file, line: e.line, column: e.column });
 }
 
-/** Text typed in the canvas is written on the element's own template; without one it is explained and reverted. */
+/** `a` is `b` or one of its ancestors in the tree. */
+function isAncestorOrSelf(a: string, b: string): boolean {
+  for (let k: string | null | undefined = b; k; k = parents.value.get(k)) if (k === a) return true;
+  return false;
+}
+
+/**
+ * Text typed in the canvas: only in edit mode and for the selected node (or one on its chain); anything
+ * else is put back in the app. Where it is written is decided by `commitText`.
+ */
 function onTextCommit(key: string, text: string) {
+  const sel = selected.value;
   const node = findNode(key);
-  if (node?.ownId) void selection.send({ kind: 'setText', id: node.ownId, text }, key);
-  else selection.rejectText(key, text, node?.useIds[0]);
+  if (!editing.value || !sel || !node || !(isAncestorOrSelf(key, sel.key) || isAncestorOrSelf(sel.key, key))) {
+    selection.revertText(key);
+    return;
+  }
+  selection.commitText(toRef(node), key, text, scopeChoice.value);
 }
 
 function onStatusAction(action: NonNullable<StatusItem['action']>) {
@@ -263,7 +279,10 @@ onBeforeUnmount(() => {
       :node="selected"
       :entries="entries"
       :data="inspected"
+      v-model:chosen-id="scopeChoice"
       :info="nodeInfo"
+      :infos="infos"
+      :overridden="overridden"
       :failure="failure"
       :ask="ask"
       :state="pseudoState"
@@ -272,6 +291,7 @@ onBeforeUnmount(() => {
       @confirm-pending="selection.confirmPending"
       @cancel-pending="selection.cancelPending"
       @dismiss-failure="selection.dismissFailure"
+      @dismiss-overridden="selection.dismissOverridden"
       @open-code="openCode"
     >
       <template #header>

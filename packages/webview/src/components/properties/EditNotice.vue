@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import type { EditOp, InspectData, NodeInfo, NodeRef, SourceEntry } from '@codeframe/core';
 import { t } from '../../i18n';
 import { primaryId } from '../../ids';
-import type { EditFailureInfo, PendingAsk } from '../../selection-inspect';
+import type { EditFailureInfo, OverriddenInfo, PendingAsk } from '../../selection-inspect';
 
 const props = defineProps<{
   node: NodeRef;
@@ -11,7 +11,11 @@ const props = defineProps<{
   /** `describe` reply for the node's primary id. */
   info: NodeInfo | null;
   components: InspectData['components'];
+  /** The component whose template holds the node (not only roots), from the runtime. */
+  owner?: InspectData['owner'];
   failure: EditFailureInfo | null;
+  /** A style edit was saved but another rule wins. */
+  overridden?: OverriddenInfo | null;
   /** What held ops wait for; null when nothing is held. */
   ask: PendingAsk | null;
 }>();
@@ -19,6 +23,7 @@ const emit = defineEmits<{
   confirm: [];
   cancel: [];
   dismiss: [];
+  dismissOverridden: [];
   edit: [op: EditOp];
   openCode: [id: string];
 }>();
@@ -61,14 +66,18 @@ const textExpression = computed(() => {
   return text?.source === 'interpolation' ? text.expression : null;
 });
 
-/** `title`, `props.title` or `$props.title` naming a prop of the component this node is the root of. */
-const textProp = computed(() => {
+/**
+ * `title`, `props.title` or `$props.title` naming a prop of the component whose template holds the node
+ * (its owner, even when the node is not its root), else of the component this node is the root of.
+ */
+const textSource = computed(() => {
   const expr = textExpression.value?.trim();
-  const component = useComponent.value;
-  if (!expr || !component) return null;
+  if (!expr) return null;
   const name = expr.replace(/^\$?props\./, '');
-  return component.props.some((p) => p.name === name) ? name : null;
+  const component = [props.owner ?? null, useComponent.value].find((c) => c?.props.some((p) => p.name === name));
+  return component ? { name, id: component.id } : null;
 });
+const textProp = computed(() => textSource.value?.name ?? null);
 
 /** Text typed in the canvas that could not be written in place: "Edit at the source" sends it to the prop. */
 const sourceText = computed(() => (textFailure.value?.op.kind === 'setText' ? textFailure.value.op.text : null));
@@ -115,6 +124,9 @@ const failureNotice = computed<Notice | null>(() => {
   const f = props.failure;
   if (!f || f === textFailure.value) return null;
   const file = props.entries[f.op.id]?.file ?? '';
+  if (f.reason === 'unsupported' && f.detail === 'nochange') return { kind: 'failure', text: t('fail.nochange') };
+  if (f.reason === 'unsupported' && f.detail === 'elements') return { kind: 'failure', text: t('fail.elements'), codeId: codeId(f.op.id) };
+  if (f.reason === 'notFound' && f.op.kind === 'removeClass') return { kind: 'failure', text: t('fail.classNotOwned', { name: f.op.className }) };
   switch (f.reason) {
     case 'dirty':
       return { kind: 'failure', text: t('fail.dirty', { file }) };
@@ -129,13 +141,13 @@ const failureNotice = computed<Notice | null>(() => {
 });
 
 function editSource() {
-  const id = useComponent.value?.id;
-  if (id && textProp.value && sourceText.value !== null) emit('edit', { kind: 'setProp', id, name: textProp.value, value: sourceText.value });
+  const src = textSource.value;
+  if (src && sourceText.value !== null) emit('edit', { kind: 'setProp', id: src.id, name: src.name, value: sourceText.value });
 }
 </script>
 
 <template>
-  <div class="cf-notices" :class="{ 'cf-notices--filled': ask || notices.length || failureNotice }" data-test="notices">
+  <div class="cf-notices" :class="{ 'cf-notices--filled': ask || notices.length || failureNotice || overridden }" data-test="notices">
     <!-- Polite live region present before the question, so screen readers announce it. -->
     <div aria-live="polite" class="cf-notices__live" data-test="notices-live">
       <div v-if="ask" class="cf-notice cf-notice--warn" role="status" data-test="notice-pending">
@@ -156,6 +168,16 @@ function editSource() {
           {{ t('notice.openCode') }}
         </button>
         <button type="button" class="cf-btn" data-test="notice-dismiss" @click="emit('dismiss')">{{ t('notice.dismiss') }}</button>
+      </div>
+    </div>
+
+    <div v-if="overridden" class="cf-notice cf-notice--warn" role="status" data-test="notice-overridden">
+      <p class="cf-notice__text">{{ t('notice.overridden', { property: overridden.property, actual: overridden.actual }) }}</p>
+      <div class="cf-notice__actions">
+        <button v-if="codeId(overridden.id)" type="button" class="cf-btn" data-test="notice-open-code" @click="emit('openCode', overridden.id)">
+          {{ t('notice.openCode') }}
+        </button>
+        <button type="button" class="cf-btn" data-test="notice-overridden-dismiss" @click="emit('dismissOverridden')">{{ t('notice.dismiss') }}</button>
       </div>
     </div>
 

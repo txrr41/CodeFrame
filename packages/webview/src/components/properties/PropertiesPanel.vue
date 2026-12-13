@@ -3,7 +3,7 @@ import { computed, provide, ref, watch } from 'vue';
 import type { EditOp, InspectData, NodeInfo, NodeRef, PseudoState, SourceEntry, StyleProp } from '@codeframe/core';
 import { scopeTargets } from '@codeframe/edit-engine/scope';
 import { t } from '../../i18n';
-import type { EditFailureInfo, PendingAsk } from '../../selection-inspect';
+import type { EditFailureInfo, OverriddenInfo, PendingAsk } from '../../selection-inspect';
 import AppearanceSection from './AppearanceSection.vue';
 import ClassesSection from './ClassesSection.vue';
 import EditNotice from './EditNotice.vue';
@@ -23,7 +23,11 @@ const props = defineProps<{
   data: InspectData | null;
   /** `describe` reply for the selected node. */
   info: NodeInfo | null;
+  /** `describe` replies for the node's own id and its use site, by id (absent: not described yet). */
+  infos?: Record<string, NodeInfo | null>;
   failure: EditFailureInfo | null;
+  /** The last style edit was saved but another rule wins. */
+  overridden?: OverriddenInfo | null;
   /** What held ops wait for (v-for item, component with more than one use); null when none. */
   ask: PendingAsk | null;
 }>();
@@ -33,6 +37,7 @@ const emit = defineEmits<{
   confirmPending: [];
   cancelPending: [];
   dismissFailure: [];
+  dismissOverridden: [];
   openCode: [id: string];
 }>();
 
@@ -42,7 +47,7 @@ const targets = computed(() => (props.node ? scopeTargets(props.node, props.entr
  * Id of the target picked in the scope bar; null is the default. Back to the default on a new selection
  * or when that target is no longer offered (it never comes back by itself).
  */
-const chosenId = ref<string | null>(null);
+const chosenId = defineModel<string | null>('chosenId', { default: null });
 watch(
   () => props.node?.key,
   () => (chosenId.value = null),
@@ -52,6 +57,22 @@ watch(targets, (list) => {
 });
 /** Where ops land. */
 const target = computed(() => targets.value.find((t) => t.id === chosenId.value) ?? targets.value[0] ?? null);
+/** The class attribute of the target template: only its tokens can be removed. Null until described. */
+const targetInfo = computed(() => (target.value ? (props.infos?.[target.value.id] ?? null) : null));
+/** The other template of the node (own template when the target is the use site, and the reverse). */
+const otherInfo = computed(() => {
+  const n = props.node;
+  const other = [n?.ownId, n?.useIds[0]].find((id) => id && id !== target.value?.id);
+  return other ? (props.infos?.[other] ?? null) : null;
+});
+/** A component use with no template of its own in the map (Vuetify, a library). */
+const fromLibrary = computed(() => {
+  const n = props.node;
+  if (!n || n.ownId) return false;
+  const use = n.useIds[0] ? props.entries[n.useIds[0]] : undefined;
+  return !!use && use.kind === 'component';
+});
+
 /** The scope bar works with indexes. */
 const chosen = computed({
   get: () => Math.max(0, targets.value.findIndex((t) => t.id === target.value?.id)),
@@ -89,11 +110,14 @@ function setProp(id: string, name: string, value: string | number | boolean | nu
         :entries="entries"
         :info="info"
         :components="data?.components ?? []"
+        :owner="data?.owner ?? null"
         :failure="failure"
+        :overridden="overridden ?? null"
         :ask="ask"
         @confirm="emit('confirmPending')"
         @cancel="emit('cancelPending')"
         @dismiss="emit('dismissFailure')"
+        @dismiss-overridden="emit('dismissOverridden')"
         @edit="emit('edit', $event)"
         @open-code="emit('openCode', $event)"
       />
@@ -108,7 +132,15 @@ function setProp(id: string, name: string, value: string | number | boolean | nu
         <SizeSection :styles="data.styles" @style="setStyle" />
         <AppearanceSection :styles="data.styles" @style="setStyle" />
         <TypographySection :styles="data.styles" @style="setStyle" />
-        <ClassesSection :classes="data.classes" @add="setClass('addClass', $event)" @remove="setClass('removeClass', $event)" />
+        <ClassesSection
+          :classes="data.classes"
+          :removable="targetInfo?.staticClasses ?? []"
+          :component-classes="otherInfo?.staticClasses ?? []"
+          :dynamic="!!(targetInfo?.dynamicClass || otherInfo?.dynamicClass)"
+          :library="fromLibrary"
+          @add="setClass('addClass', $event)"
+          @remove="setClass('removeClass', $event)"
+        />
       </div>
     </template>
   </aside>
