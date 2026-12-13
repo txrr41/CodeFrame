@@ -4,7 +4,7 @@ Codeframe is a VS Code extension that shows your running Vue site on a Figma-lik
 
 ## Status
 
-Phase 2 (editing), pre-release. The extension can display the running site, switch between a browse mode (links work) and an edit mode (clicking selects), and show the source location of the selected element. Edits are written to your source files. Nothing is published to the VS Code Marketplace or npm.
+Phase 3A (structure), pre-release. The extension can display the running site, switch between a browse mode (links work) and an edit mode (clicking selects), and show the source location of the selected element. Edits are written to your source files. Nothing is published to the VS Code Marketplace or npm.
 
 ## What phase 2 does
 
@@ -13,6 +13,15 @@ Phase 2 (editing), pre-release. The extension can display the running site, swit
 - Undo and redo (Ctrl+Z, Ctrl+Shift+Z) restore the files exactly.
 - Safety checks: elements rendered by `v-for` or `v-if`, text that comes from a prop (offers to edit at the source) and components used in many places (asks before changing all uses) get a warning first. Files with unsaved changes are never touched.
 - Every edit goes through the edit engine, which only changes the span it needs, and is verified end to end by `npm run smoke`.
+
+## What phase 3A does
+
+- Change the structure of a template: drag an element on the canvas or in the layers tree to move it (Alt+Up/Down moves it among its siblings), duplicate it (Ctrl+D) and delete it (Delete).
+- Insert components from a palette, by click or by dragging them onto the canvas.
+- Wrap an element in a flex container (row or column) and unwrap it again. The layout is written with the project's style strategy.
+- Drops show where the element lands (including the grid position) and an invalid indicator when the drop is not allowed.
+- When the last use of a component is deleted, it offers to remove the unused import.
+- All of it is undoable and verified end to end by `npm run smoke`.
 
 ## Try it from source
 

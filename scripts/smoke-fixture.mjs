@@ -5,6 +5,7 @@
 // 2. checkHmr:     a copy of the fixture; the map follows template edits.
 //    checkEdit:    a copy of the fixture; the extension's REAL EditService (real file I/O) edits App.vue
 //                  (style, text, class), the HMR and map are checked after each, then undo restores it.
+//    checkStructure: same, with move/duplicate/wrap/insert/delete/removeImport; undo restores App.vue byte for byte.
 // 3. checkOutside: a copy of the fixture in the OS temp dir (outside the repo) with the plugin
 //                  installed by path, as a user would; real probe/map, then the page is loaded in
 //                  headless Chrome/Edge inside an iframe to check the runtime starts and sends ids.
@@ -321,7 +322,9 @@ async function checkEdit(client, editLib) {
 }
 </style>
 `;
-    assert.equal(step.after, expectedStyle, 'setStyle: the file differs from the expected output (only the <h1> and a new style block)');
+    // The working tree may be CRLF (core.autocrlf on Windows): the engine keeps the file's line endings.
+    const eol = original.includes('\r\n') ? '\r\n' : '\n';
+    assert.equal(step.after, expectedStyle.replace(/\r?\n/g, eol), 'setStyle: the file differs from the expected output (only the <h1> and a new style block)');
     assert.ok(step.after.includes('<p>Static text</p>') && step.after.includes('<BaseButton>Click</BaseButton>'), 'setStyle touched other elements');
     assert.equal(find('h1').line, lineOf(step.after, '<h1'), 'setStyle: the map does not point at the <h1> line');
     log('edit: setStyle padding-top 16px changed only the <h1> and its style; HMR served it; the map still points at the right tags');
@@ -362,6 +365,121 @@ async function checkEdit(client, editLib) {
     assert.equal(tagsOf(), baseTags, 'undo: the map changed');
     assert.equal(find('h1').line, lineOf(original, '<h1'), 'undo: the map does not point at the original <h1> line');
     log('edit: four undos restored App.vue byte for byte and the map matches the original');
+  } finally {
+    try {
+      if (server) await stop(server);
+    } finally {
+      rmDir(tmpBase);
+    }
+  }
+}
+
+/** The real EditService doing structure edits (move, duplicate, wrap, insert, delete, removeImport) on a copy, then undoing all. */
+async function checkStructure(client, editLib) {
+  let server;
+  try {
+    rmDir(tmpBase);
+    const root = join(tmpBase, 'vue-vite');
+    cpSync(fixture, root, { recursive: true, filter: (src) => !src.includes('.codeframe') });
+    const cfg = join(root, 'vite.config.ts');
+    writeFileSync(cfg, readFileSync(cfg, 'utf8').replace('../../packages/vite-plugin/src/index.ts', pluginPath));
+
+    let info;
+    ({ server, info } = await start(root));
+    await get(info, '/src/App.vue');
+    const appFile = join(root, 'src', 'App.vue');
+    const original = readFileSync(appFile, 'utf8');
+
+    const { probe } = await probeLikeTheExtension(client, root);
+    let map = await client.fetchMap(probe.runtime, fetch);
+    const service = new editLib.EditService({
+      root,
+      entry: (id) => map.find((e) => e.id === id),
+      refreshMap: async () => {
+        map = await client.fetchMap(probe.runtime, fetch);
+      },
+      readFile: async (p) => readFileSync(p, 'utf8'),
+      writeFile: async (p, text) => {
+        writeFileSync(p, text);
+        return readFileSync(p, 'utf8');
+      },
+      isDirty: () => false,
+      styleContext: (sample) => editLib.detectStyleContext({ packageJson: readFileSync(join(root, 'package.json'), 'utf8'), config: null }, sample),
+      l10n: { t: (m, ...a) => m.replace(/\{(\d+)\}/g, (_, i) => String(a[Number(i)])) },
+    });
+
+    const entriesNow = () => map.filter((e) => toSlashes(e.file).endsWith('src/App.vue'));
+    const all = (tag) => entriesNow().filter((x) => x.tag === tag);
+    const find = (tag) => {
+      const e = all(tag)[0];
+      assert.ok(e, `map has no <${tag}> in App.vue`);
+      return e;
+    };
+    const count = (text, needle) => text.split(needle).length - 1;
+    let applied = 0;
+
+    /** Runs one op, waits for the HMR to serve it, re-fetches the map (ids change after each edit). */
+    const run = async (what, op, served) => {
+      const before = readFileSync(appFile, 'utf8');
+      const r = await withTimeout(service.edit(op), 15000, what);
+      assert.equal(r.ok, true, `${what}: ${JSON.stringify(r)}`);
+      applied++;
+      const after = readFileSync(appFile, 'utf8');
+      assert.notEqual(after, before, `${what}: the file did not change`);
+      await sleep(300);
+      await waitFor(async () => served(await (await get(info, '/src/App.vue')).text()), `HMR to serve the ${what} edit`);
+      map = await client.fetchMap(probe.runtime, fetch);
+      return { r, before, after };
+    };
+
+    // 1. move the <h1> after the <p>
+    const p0 = find('p');
+    let step = await run('move', { kind: 'move', id: find('h1').id, refId: p0.id, position: 'after' }, (c) => c.indexOf('Static text') >= 0 && c.indexOf('Static text') < c.indexOf('Hello'));
+    assert.ok(step.r.selectId, 'move: no selectId returned');
+    assert.equal(map.find((e) => e.id === step.r.selectId)?.tag, 'h1', 'move: selectId is not the <h1> in the new map');
+    assert.ok(find('p').line < find('h1').line, 'move: the <p> is not above the <h1> in the map');
+    log('structure: move put the <h1> after the <p>; the map lines changed and selectId points at the <h1>');
+
+    // 2. duplicate the <p>
+    step = await run('duplicate', { kind: 'duplicate', id: find('p').id }, (c) => count(c, 'Static text') >= 2);
+    assert.equal(all('p').length, 2, 'duplicate: expected two <p> in the map');
+    log('structure: duplicate gave two <p> in the map');
+
+    // 3. wrap the first <p> in a flex column
+    step = await run('wrap', { kind: 'wrap', id: find('p').id, layout: 'flex-column' }, (c) => /["']div["']/.test(c) && /type=style/.test(c));
+    assert.equal(all('div').length, 1, 'wrap: expected one <div> in the map');
+    const served = await (await get(info, '/src/App.vue')).text();
+    const styleUrl = /["'](\/src\/App\.vue\?[^"']*type=style[^"']*)["']/.exec(served)?.[1];
+    assert.ok(styleUrl, 'wrap: the served module does not import its style block');
+    await waitFor(async () => /display:\s*flex/.test(await (await get(info, styleUrl)).text()), 'the served <style scoped> with display: flex');
+    assert.match(step.after, /<style scoped>[\s\S]*display: flex/, 'wrap: no display: flex in the <style scoped> block');
+    log('structure: wrap added a <div> with display: flex in the scoped style');
+
+    // 4. insert a BaseButton inside <main>
+    const buttons = all('BaseButton').length;
+    const servedUses = count(await (await get(info, '/src/App.vue')).text(), 'data-cf-u-');
+    step = await run('insert', { kind: 'insert', id: find('main').id, position: 'inside', node: { type: 'component', name: 'BaseButton', file: 'src/components/BaseButton.vue' } }, (c) => count(c, 'data-cf-u-') > servedUses);
+    assert.equal(all('BaseButton').length, buttons + 1, 'insert: expected one more BaseButton use in the map');
+    log('structure: insert added a BaseButton use inside <main>');
+
+    // 5. delete the <PageHeader>: its import becomes unused
+    step = await run('delete', { kind: 'delete', id: find('PageHeader').id }, (c) => !c.includes('Pedidos'));
+    assert.equal(step.r.unusedImport, 'PageHeader', `delete: expected unusedImport PageHeader, got ${JSON.stringify(step.r)}`);
+    assert.equal(all('PageHeader').length, 0, 'delete: the <PageHeader> is still in the map');
+    log('structure: delete removed <PageHeader> and reported its unused import');
+
+    // 6. removeImport takes the import line away
+    step = await run('removeImport', { kind: 'removeImport', id: find('main').id, name: 'PageHeader' }, (c) => !c.includes('PageHeader'));
+    assert.ok(!step.after.includes("import PageHeader"), 'removeImport: the import line is still in the file');
+    assert.ok(step.after.includes("import BaseButton"), 'removeImport: removed the wrong import');
+    log('structure: removeImport removed the unused import line');
+
+    for (let i = applied; i > 0; i--) {
+      const u = await withTimeout(service.undo(), 15000, `undo ${i}`);
+      assert.deepEqual(u, { ok: true }, `undo ${i}: ${JSON.stringify(u)}`);
+    }
+    assert.equal(readFileSync(appFile, 'utf8'), original, 'undo did not restore App.vue byte for byte');
+    log(`structure: ${applied} undos restored App.vue byte for byte`);
   } finally {
     try {
       if (server) await stop(server);
@@ -617,7 +735,9 @@ try {
   const client = await loadExtensionClient(clientDir);
   await checkMain(client);
   await checkHmr();
-  await checkEdit(client, await loadEditService(clientDir));
+  const editLib = await loadEditService(clientDir);
+  await checkEdit(client, editLib);
+  await checkStructure(client, editLib);
   await checkOutside(client);
   console.log('smoke passed');
   clearTimeout(watchdog);

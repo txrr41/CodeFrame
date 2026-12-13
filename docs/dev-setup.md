@@ -60,6 +60,21 @@ In `fixtures/vue-vite` with the dev server running:
 6. Type something in `App.vue` without saving, then edit from the panel: the edit is refused because the file has unsaved changes.
 7. Component used in several places: add a second `<BaseButton label="Other" />` to `App.vue`, then edit the `<button>` from the panel. It asks "Isto muda os 2 usos" before applying (a component with 7 uses asks "Isto muda os 7 usos").
 
+### Phase 3A manual check (structure)
+
+In `fixtures/vue-vite` with the dev server running, in Editar mode:
+
+1. Drag the `<h1>` on the canvas below the "Static text" paragraph. A drop indicator shows where it lands; `App.vue` changes only the order and the `<h1>` stays selected.
+2. In the layers tree, drag the `<p>` above the `<h1>`. Hovering a collapsed tab while dragging opens it (spring-loaded).
+3. Select an element and press Alt+Up / Alt+Down: it moves one position among its siblings.
+4. Ctrl+D duplicates the selected element and selects the copy.
+5. Delete removes the selected element. Ctrl+Z restores it exactly.
+6. Insert from the palette by click (adds inside the selected container) and by dragging a component onto the canvas.
+7. Select the `<p>` and choose "Envolver em flex" (column): a `<div>` with a generated class appears, with `display: flex` in the `<style scoped>` block. "Desagrupar" on that `<div>` brings the `<p>` back.
+8. Dragging over a grid container shows the grid position (row/column) of the drop.
+9. Drag a component from another file's context (a layer that lives in another file) onto `App.vue`: the indicator shows invalid (not allowed) and nothing is written.
+10. Delete the `<PageHeader>` (its last use): the panel offers to remove the now unused import. Accepting removes the `import PageHeader` line; Ctrl+Z puts it back.
+
 ### Passe (Laravel + Inertia)
 
 Ask the owner before doing this: it changes `vite.config.js`, `package.json`, `package-lock.json` and possibly `.env` in Passe locally, without committing. Do not commit anything in the Passe repo.
