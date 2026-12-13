@@ -18,6 +18,8 @@ const NO_LINE: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
 /** A probe that never answers must not block the next ones for long. */
 const PROBE_STALE_MS = 300;
+/** How long the pointer rests on a tab before it opens. */
+const SPRING_MS = 400;
 
 /**
  * Drag state of the editor: moving a node of the page (the runtime reports `dragOver`/`drop`) and
@@ -28,6 +30,8 @@ export function useDragController(opts: {
   entries: Ref<Record<string, SourceEntry>>;
   targets: () => DragTarget[];
   send: (op: EditOp) => unknown;
+  /** Tabs that open when the pointer rests on them during a drag. */
+  spring?: { at(clientX: number, clientY: number): string | null; activate(id: string): void };
 }) {
   const state = ref<DragState | null>(null);
   /** The label that follows the pointer while a palette item is dragged. */
@@ -39,6 +43,24 @@ export function useDragController(opts: {
   let probed: DragTarget | null = null;
   /** The pointer drives this drag (palette or layers), not the runtime. */
   let pointerDriven = false;
+  /** The tab the pointer rests on, waiting to open. */
+  const spring = ref<string | null>(null);
+  let springTimer: ReturnType<typeof setTimeout> | undefined;
+  function clearSpring() {
+    clearTimeout(springTimer);
+    spring.value = null;
+  }
+  function trackSpring(x: number, y: number) {
+    const id = opts.spring?.at(x, y) ?? null;
+    if (id === spring.value) return;
+    clearSpring();
+    if (!id) return;
+    spring.value = id;
+    springTimer = setTimeout(() => {
+      spring.value = null;
+      opts.spring?.activate(id);
+    }, SPRING_MS);
+  }
 
   function find(key: string, nodes: TreeNode[] = opts.tree.value): TreeNode | null {
     for (const n of nodes) {
@@ -137,6 +159,7 @@ export function useDragController(opts: {
     const s = state.value;
     if (!s || !pointerDriven) return;
     if (ghost.value) ghost.value = { ...ghost.value, x, y };
+    trackSpring(x, y);
     // Moving a node from the layers has no probe: only the targets that answer at once count.
     const target = opts.targets().find((tg) => (s.source.kind === 'insert' || tg.slotAt) && tg.containsPoint(x, y)) ?? null;
     if (target !== current) {
@@ -183,6 +206,7 @@ export function useDragController(opts: {
     waiting = null;
     current = null;
     pointerDriven = false;
+    clearSpring();
     window.removeEventListener('keydown', onKeydown, true);
   }
 
@@ -209,5 +233,5 @@ export function useDragController(opts: {
 
   onBeforeUnmount(reset);
 
-  return { state, indicator, ghost, rowDrop, onDragOver, onDrop, begin, beginMove, move, onDropSlot, end, cancel };
+  return { state, indicator, ghost, spring, rowDrop, onDragOver, onDrop, begin, beginMove, move, onDropSlot, end, cancel };
 }

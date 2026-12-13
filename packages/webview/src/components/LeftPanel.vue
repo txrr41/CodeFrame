@@ -7,6 +7,18 @@ type Tab = (typeof TABS)[number];
 
 const tab = ref<Tab>('layers');
 const tabs = ref<HTMLElement | null>(null);
+defineProps<{ /** The tab a drag rests on, about to open. */ spring?: string | null }>();
+
+defineExpose({
+  /** The tab button under a point, or null. */
+  tabAt(x: number, y: number): string | null {
+    const el = document.elementFromPoint?.(x, y)?.closest<HTMLElement>('[data-tab]') ?? null;
+    return el && tabs.value?.contains(el) ? el.dataset.tab ?? null : null;
+  },
+  activate(id: string) {
+    if ((TABS as readonly string[]).includes(id)) tab.value = id as Tab;
+  },
+});
 
 async function onKey(e: KeyboardEvent, current: Tab) {
   const i = TABS.indexOf(current);
@@ -34,6 +46,7 @@ async function onKey(e: KeyboardEvent, current: Tab) {
         role="tab"
         class="cf-left__tab"
         :data-tab="id"
+        :data-spring="spring === id ? '' : undefined"
         :aria-selected="tab === id"
         :aria-controls="`cf-tabpanel-${id}`"
         :tabindex="tab === id ? 0 : -1"
@@ -50,6 +63,11 @@ async function onKey(e: KeyboardEvent, current: Tab) {
 </template>
 
 <style scoped>
+.cf-left__tab[data-spring] {
+  outline: 2px solid var(--cf-accent);
+  outline-offset: -2px;
+}
+
 .cf-left {
   display: flex;
   flex-direction: column;

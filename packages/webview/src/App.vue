@@ -55,7 +55,9 @@ const selection = useSelectionInspect({
 const { inspected, nodeInfo, infos, overridden, pseudoState, ask, failure, unusedImport } = selection;
 const palette = ref<{ components: { name: string; file: string }[]; library: 'vuetify' | null }>({ components: [], library: null });
 const layersPanel = ref<InstanceType<typeof LayersPanel> | null>(null);
+const leftPanel = ref<InstanceType<typeof LeftPanel> | null>(null);
 const drag = useDragController({
+  spring: { at: (x, y) => leftPanel.value?.tabAt(x, y) ?? null, activate: (id) => leftPanel.value?.activate(id) },
   tree,
   entries,
   targets: () => [...(layersPanel.value ? [layersPanel.value] : []), ...(canvas.value ? [canvas.value] : [])],
@@ -363,7 +365,7 @@ onBeforeUnmount(() => {
       @redo="selection.redo()"
     />
 
-    <LeftPanel class="cf-app__left">
+    <LeftPanel ref="leftPanel" class="cf-app__left" :spring="drag.spring.value">
       <template #layers>
         <LayersPanel
           ref="layersPanel"

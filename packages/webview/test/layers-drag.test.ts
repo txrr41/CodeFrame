@@ -1,6 +1,6 @@
 import './vscode-stub';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SourceEntry, TreeNode } from '@codeframe/core';
 import App from '../src/App.vue';
 import { resetConfirmations } from '../src/confirmations';
@@ -153,5 +153,52 @@ describe('layers drag', () => {
     ptr(src, 'pointerup', 6, y);
     await flushPromises();
     expect(ops()).toEqual([]);
+  });
+
+  describe('spring-loaded tab', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('opens the Layers tab after resting on it, then drops on a row', async () => {
+      const wrapper = await setup();
+      await wrapper.get('[role=tab][data-tab=components]').trigger('click');
+      vi.useFakeTimers();
+      const item = wrapper.get('[data-test=palette-item][data-item="section"]').element;
+      const tab = wrapper.get('[role=tab][data-tab=layers]').element;
+      ptr(item, 'pointerdown', 5, 5);
+      ptr(item, 'pointermove', 5, 30);
+      document.elementFromPoint = () => tab;
+      ptr(item, 'pointermove', 6, 31);
+      await flushPromises();
+      expect(tab.hasAttribute('data-spring')).toBe(true);
+      vi.advanceTimersByTime(400);
+      await flushPromises();
+      expect(tab.getAttribute('aria-selected')).toBe('true');
+      expect(tab.hasAttribute('data-spring')).toBe(false);
+      const y = over(wrapper, 'root000#0', 10);
+      ptr(item, 'pointermove', 6, y);
+      ptr(item, 'pointerup', 6, y);
+      await flushPromises();
+      expect(ops()).toEqual([{ kind: 'insert', id: 'root000', position: 'inside', node: { type: 'element', tag: 'section', text: null } }]);
+    });
+
+    it('does not switch when the pointer leaves before 400 ms', async () => {
+      const wrapper = await setup();
+      await wrapper.get('[role=tab][data-tab=components]').trigger('click');
+      vi.useFakeTimers();
+      const item = wrapper.get('[data-test=palette-item][data-item="section"]').element;
+      const tab = wrapper.get('[role=tab][data-tab=layers]').element;
+      ptr(item, 'pointerdown', 5, 5);
+      ptr(item, 'pointermove', 5, 30);
+      document.elementFromPoint = () => tab;
+      ptr(item, 'pointermove', 6, 31);
+      vi.advanceTimersByTime(300);
+      document.elementFromPoint = () => null;
+      ptr(item, 'pointermove', 60, 300);
+      vi.advanceTimersByTime(500);
+      await flushPromises();
+      expect(tab.getAttribute('aria-selected')).toBe('false');
+      expect(tab.hasAttribute('data-spring')).toBe(false);
+      ptr(item, 'pointerup', 60, 300);
+    });
   });
 });
