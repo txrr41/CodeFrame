@@ -8,6 +8,7 @@ export type BridgeHandlers = {
   onInspect?: (key: string) => void;
   onForceState?: (key: string | null, state: PseudoState | null) => void;
   onTextRevert?: (key: string) => void;
+  onDropProbe?: (probe: number, x: number, y: number, dragKey: string | null) => void;
 };
 
 export type Bridge = {
@@ -43,6 +44,16 @@ function parseHostMessage(data: unknown): HostToRuntime | null {
     }
     case 'cf:textRevert':
       return typeof m.key === 'string' ? { type: 'cf:textRevert', key: m.key } : null;
+    case 'cf:dropProbe':
+      return typeof m.probe === 'number' &&
+        Number.isFinite(m.probe) &&
+        typeof m.x === 'number' &&
+        Number.isFinite(m.x) &&
+        typeof m.y === 'number' &&
+        Number.isFinite(m.y) &&
+        (m.dragKey === null || typeof m.dragKey === 'string')
+        ? { type: 'cf:dropProbe', probe: m.probe, x: m.x, y: m.y, dragKey: m.dragKey }
+        : null;
     default:
       return null;
   }
@@ -100,6 +111,9 @@ export function createBridge(win: Window, token: string, handlers: BridgeHandler
         break;
       case 'cf:textRevert':
         handlers.onTextRevert?.(msg.key);
+        break;
+      case 'cf:dropProbe':
+        if (mode === 'edit') handlers.onDropProbe?.(msg.probe, msg.x, msg.y, msg.dragKey);
         break;
     }
   };

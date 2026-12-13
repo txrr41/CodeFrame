@@ -23,6 +23,12 @@ describe('inspect', () => {
     expect(data.components).toEqual([]);
   });
 
+  it('parent.display comes from the parent', () => {
+    document.body.innerHTML = '<div style="display:flex"><p>x</p></div>';
+    expect(inspect(document.querySelector('p')!).parent).toEqual({ display: 'flex' });
+    expect(inspect(document.documentElement).parent).toBeNull();
+  });
+
   it('text is null when a child is an element', () => {
     document.body.innerHTML = '<div>a<span>b</span></div>';
     expect(inspect(document.querySelector('div')!).text).toBeNull();

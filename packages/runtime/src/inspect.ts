@@ -83,5 +83,7 @@ export function inspect(el: Element): InspectData {
     if (!inst) continue;
     components.push({ id, name: inst.type?.name ?? inst.type?.__name ?? 'Anonymous', props: propsOf(inst) });
   }
-  return { styles, classes, text, components, owner: ownerOf(el), parent: null };
+  return { styles, classes, text, components, owner: ownerOf(el),
+    parent: el.parentElement ? { display: getComputedStyle(el.parentElement).display } : null,
+  };
 }

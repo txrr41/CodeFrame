@@ -88,3 +88,26 @@ it('undo/redo are not forwarded while navigating, while typing or with Alt', () 
   expect(keys()).toEqual([]);
   expect(typed.defaultPrevented).toBe(false);
 });
+
+it('in edit mode forwards Delete, Backspace, Ctrl/Cmd+D and Alt+arrows', () => {
+  env.hello();
+  env.post({ type: 'cf:setMode', mode: 'edit' });
+  expect(press('Delete').defaultPrevented).toBe(true);
+  press('Backspace');
+  press('d', { ctrlKey: true });
+  press('D', { metaKey: true });
+  press('ArrowUp', { altKey: true });
+  expect(press('ArrowDown', { altKey: true }).defaultPrevented).toBe(true);
+  expect(keys().map((k) => k.key)).toEqual(['delete', 'delete', 'duplicate', 'duplicate', 'moveUp', 'moveDown']);
+});
+
+it('structure keys are ignored while typing and in navigate mode; Alt+E stays ignored', () => {
+  env.hello();
+  expect(press('Delete').defaultPrevented).toBe(false);
+  env.post({ type: 'cf:setMode', mode: 'edit' });
+  press('Delete', {}, document.getElementById('i')!);
+  press('Backspace', {}, document.getElementById('ce')!);
+  press('e', { altKey: true });
+  press('ArrowDown');
+  expect(keys()).toEqual([]);
+});

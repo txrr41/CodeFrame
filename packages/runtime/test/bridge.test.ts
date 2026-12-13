@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBridge } from '../src/bridge.js';
 import { setupParent } from './helpers.js';
 
@@ -69,4 +69,22 @@ it('pins the first origin and ignores a hello from another one', () => {
   expect(env.parentPost).toHaveBeenCalledTimes(1);
   env.post({ type: 'cf:setMode', mode: 'edit' }, 'https://other.test');
   expect(bridge.getMode()).toBe('navigate');
+});
+
+it('dropProbe is validated and only handled after hello in edit mode', () => {
+  const onDropProbe = vi.fn();
+  const env = setupParent();
+  const b = createBridge(window, 'tok', { onDropProbe });
+  const probe = { type: 'cf:dropProbe', probe: 1, x: 2, y: 3, dragKey: null };
+  env.post(probe);
+  env.hello();
+  env.post(probe);
+  b.setMode('edit');
+  env.post({ ...probe, x: Infinity });
+  env.post({ ...probe, dragKey: 5 });
+  expect(onDropProbe).not.toHaveBeenCalled();
+  env.post(probe);
+  expect(onDropProbe).toHaveBeenCalledWith(1, 2, 3, null);
+  b.dispose();
+  env.restore();
 });

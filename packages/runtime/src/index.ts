@@ -1,4 +1,6 @@
 import { createBridge } from './bridge.js';
+import { createDragger } from './drag.js';
+import { dropSlotAt } from './drop.js';
 import { createKeyForwarder } from './keys.js';
 import { createPicker, type Picker } from './picker.js';
 import { createTextEditor, type TextEditor } from './text-edit.js';
@@ -10,6 +12,8 @@ import { createInspectWatcher } from './inspect-watch.js';
 
 export { createBridge, type Bridge, type BridgeHandlers } from './bridge.js';
 export { keyOf, readIds } from './ids.js';
+export { createDragger } from './drag.js';
+export { dropSlotAt } from './drop.js';
 export { createKeyForwarder } from './keys.js';
 export { createPicker, type Picker } from './picker.js';
 export { createTextEditor, type TextEditor } from './text-edit.js';
@@ -89,6 +93,10 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
       inspectWatcher.watch(key, el);
     },
     onTextRevert: (key) => textEditor?.revert(key),
+    onDropProbe: (probe, x, y, dragKey) => {
+      const dragged = dragKey === null ? null : (picker?.elementByKey(dragKey) ?? null);
+      bridge.send({ type: 'cf:dropSlot', probe, slot: dropSlotAt(win.document, x, y, dragged, (el) => picker?.keyOf(el) ?? null) });
+    },
     onForceState: (key, state) => {
       const el = key === null ? null : (picker?.elementByKey(key) ?? null);
       forcedKey = el && state ? key : null;
@@ -102,11 +110,18 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     (key) => {
       // A new selection releases the forced state and stops re-inspecting the old element. The host
       // echoes every selection back with cf:selectByKey: the same key again changes nothing.
+      selectedKey = key;
       if (key !== forcedKey) releaseForced();
       if (key !== inspectWatcher.key()) inspectWatcher.stop();
     },
     (t) => textEditor!.isEditing(t),
   );
+  let selectedKey: string | null = null;
+  const dragger = createDragger(win, bridge, {
+    selected: () => (selectedKey ? (picker?.elementByKey(selectedKey) ?? null) : null),
+    keyOf: (el) => picker?.keyOf(el) ?? null,
+    isEditing: (t) => textEditor!.isEditing(t),
+  });
   const stopKeys = createKeyForwarder(win, bridge);
 
   // `attributeFilter` cannot match the `data-cf-u-*` prefix, so attribute records are filtered here.
@@ -120,6 +135,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     treeObserver.disconnect();
     inspectWatcher.stop();
     stopKeys();
+    dragger.dispose();
     textEditor?.dispose();
     picker?.dispose();
     bridge.dispose();
