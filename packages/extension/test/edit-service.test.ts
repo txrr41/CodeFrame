@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { EditOp, SourceEntry } from '@codeframe/core';
+import { cfId, type EditOp, type SourceEntry } from '@codeframe/core';
 import { EditService, editLabel, type EditServiceDeps } from '../src/edit-service.js';
 import { parseWebviewMessage } from '../src/helpers.js';
 
@@ -267,5 +267,67 @@ describe('parseWebviewMessage (edit messages)', () => {
     expect(parseWebviewMessage({ type: 'describe' })).toBeNull();
     expect(parseWebviewMessage({ type: 'undo' })).toEqual({ type: 'undo' });
     expect(parseWebviewMessage({ type: 'redo' })).toEqual({ type: 'redo' });
+  });
+});
+
+describe('EditService structure ops', () => {
+  const MOVE_SRC = '<template>\n  <div>\n    <h1>A</h1>\n    <p>B</p>\n  </div>\n</template>\n';
+  const e = (id: string, line: number, tag: string, file = 'src/App.vue', kind: SourceEntry['kind'] = 'element'): SourceEntry => ({ id, file, line, column: 5, tag, kind, inFor: false, inIf: false, inSlot: false });
+  const APP = '/proj/src/App.vue';
+  function moveSetup(entries: Record<string, SourceEntry>, src = MOVE_SRC) {
+    const files = new Map<string, string>([[APP, src]]);
+    const map = { ...entries };
+    const deps: EditServiceDeps = {
+      root: ROOT,
+      entry: (id) => map[id],
+      refreshMap: vi.fn(async () => undefined),
+      readFile: async (p) => files.get(p)!,
+      writeFile: async (p, t) => (files.set(p, t), t),
+      isDirty: () => false,
+      styleContext: () => ({ strategy: 'scoped' as const, bem: false }),
+      l10n,
+      staleRetry: { attempts: 0, delayMs: 0 },
+    };
+    return { svc: new EditService(deps), deps, files };
+  }
+  const h1 = e('a', 3, 'h1');
+  const p = e('b', 4, 'p');
+
+  it('move writes and returns selectId of the moved element', async () => {
+    const { svc, files } = moveSetup({ a: h1, b: p });
+    const r = await svc.edit({ kind: 'move', id: 'a', refId: 'b', position: 'after' });
+    expect(r.ok).toBe(true);
+    const text = files.get(APP)!;
+    expect(text.indexOf('<p>')).toBeLessThan(text.indexOf('<h1>'));
+    expect(r).toEqual({ ok: true, selectId: cfId('src/App.vue', text.indexOf('<h1>')) });
+    expect(svc.historyState().undoLabel).toBe('Move h1');
+  });
+
+  it('move across files is refused without reading', async () => {
+    const { svc, deps, files } = moveSetup({ a: h1, b: e('b', 4, 'p', 'src/B.vue') });
+    expect(await svc.edit({ kind: 'move', id: 'a', refId: 'b', position: 'after' })).toEqual({ ok: false, reason: 'unsupported', detail: 'crossFile' });
+    expect(files.get(APP)).toBe(MOVE_SRC);
+    expect(vi.mocked(deps.refreshMap)).not.toHaveBeenCalled();
+  });
+
+  it('unknown ref refreshes the map once, then notFound', async () => {
+    const { svc, deps } = moveSetup({ a: h1 });
+    expect(await svc.edit({ kind: 'move', id: 'a', refId: 'zzz', position: 'after' })).toEqual({ ok: false, reason: 'notFound', detail: null });
+    expect(vi.mocked(deps.refreshMap)).toHaveBeenCalledTimes(1);
+  });
+
+  it('deleting a component reports its unused import', async () => {
+    const src = "<script setup>\nimport Foo from './Foo.vue'\n</script>\n<template>\n  <div>\n    <Foo />\n  </div>\n</template>\n";
+    const { svc } = moveSetup({ f: e('f', 6, 'Foo', 'src/App.vue', 'component') }, src);
+    const r = await svc.edit({ kind: 'delete', id: 'f' });
+    expect(r).toMatchObject({ ok: true, unusedImport: 'Foo' });
+  });
+
+  it('undo of a move restores the file byte for byte', async () => {
+    const { svc, files } = moveSetup({ a: h1, b: p });
+    await svc.edit({ kind: 'move', id: 'a', refId: 'b', position: 'after' });
+    expect(files.get(APP)).not.toBe(MOVE_SRC);
+    expect(await svc.undo()).toEqual({ ok: true });
+    expect(files.get(APP)).toBe(MOVE_SRC);
   });
 });

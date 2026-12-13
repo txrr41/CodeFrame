@@ -4,6 +4,7 @@ import type { ExtToWebview, NodeInfo, RuntimeInfo, SourceEntry } from '@codefram
 import * as actions from './actions.js';
 import { EditService, type EditOutcome, type StepOutcome } from './edit-service.js';
 import { buildCsp, createStyleContext, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml } from './helpers.js';
+import { buildPalette } from './palette.js';
 import { snippetReply } from './snippet.js';
 import { SourceIndex } from './source-index.js';
 import type { ExtState, StateService } from './state.js';
@@ -80,6 +81,7 @@ export class CodeframePanel {
       this.panel.onDidChangeViewState(() => this.syncPolling()),
       this.panel.onDidDispose(() => this.dispose()),
       ...this.watchStyleInputs(),
+      ...this.watchVueFiles(),
     );
     this.unsubscribe = deps.state.onChange((s) => void this.onState(s));
 
@@ -177,6 +179,7 @@ export class CodeframePanel {
         await this.sendState();
         this.post({ type: 'history', state: this.edits.historyState() });
         await this.sendMap();
+        void this.sendPalette();
         return;
       case 'treeChanged':
         this.mapDebounce.call();
@@ -204,7 +207,7 @@ export class CodeframePanel {
         } catch (err) {
           r = { ok: false, reason: 'unsupported', detail: String(err) };
         } finally {
-          this.post(r.ok ? { type: 'editResult', requestId: msg.requestId, ok: true } : { type: 'editResult', requestId: msg.requestId, ...r });
+          this.post({ type: 'editResult', requestId: msg.requestId, ...r });
           this.post({ type: 'history', state: this.edits.historyState() });
         }
         return;
@@ -239,6 +242,23 @@ export class CodeframePanel {
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.deps.root), '{package.json,codeframe.config.json}'));
     const reset = () => this.styleContext.reset();
     return [watcher, watcher.onDidCreate(reset), watcher.onDidChange(reset), watcher.onDidDelete(reset)];
+  }
+
+  /** The palette is re-sent (debounced) when a `.vue` file is created, deleted or renamed. */
+  private watchVueFiles(): vscode.Disposable[] {
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*.vue', false, true, false);
+    const resend = debounce(() => void this.sendPalette(), MAP_DEBOUNCE_MS);
+    return [watcher, watcher.onDidCreate(() => resend.call()), watcher.onDidDelete(() => resend.call()), { dispose: () => resend.cancel() }];
+  }
+
+  private async sendPalette(): Promise<void> {
+    try {
+      const uris = await vscode.workspace.findFiles('**/*.vue', '**/{node_modules,dist,.codeframe}/**', 500);
+      const pkg = this.deps.readSync(`${this.deps.root.replace(/[\\/]+$/, '')}/package.json`);
+      this.post({ type: 'palette', ...buildPalette(this.deps.root, uris.map((u) => u.fsPath), pkg) });
+    } catch {
+      /* no palette this time; the next change retries */
+    }
   }
 
   /** Always replies (`snippet` or `snippetError`), so "View code" never stays busy. */

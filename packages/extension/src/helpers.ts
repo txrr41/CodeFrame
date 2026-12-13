@@ -1,5 +1,5 @@
 import { detectBem, detectStrategy, type StyleContext, type StyleStrategy } from '@codeframe/edit-engine';
-import { STYLE_PROPS, type EditOp, type PseudoState, type StatusItem, type StyleProp, type StatusLevel, type WebviewToExt } from '@codeframe/core';
+import { INSERT_TAGS, STYLE_PROPS, type EditOp, type InsertNode, type InsertTag, type Placement, type WrapLayout, type PseudoState, type StatusItem, type StyleProp, type StatusLevel, type WebviewToExt } from '@codeframe/core';
 
 /** Pure helpers for the VS Code glue (no `vscode` import, unit tested). */
 
@@ -107,6 +107,27 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const BARE = new Set(['ready', 'runDev', 'installPlugin', 'applySessionFix', 'openSettings', 'treeChanged', 'undo', 'redo']);
 const STYLE_SET = new Set<string>(STYLE_PROPS);
 const STATES = new Set(['hover', 'focus', 'active']);
+const PLACEMENTS = new Set<string>(['before', 'after', 'inside']);
+const LAYOUTS = new Set<string>(['flex-row', 'flex-column', 'grid']);
+const TAGS = new Set<string>(INSERT_TAGS);
+const isPlacement = (v: unknown): v is Placement => isStr(v) && PLACEMENTS.has(v);
+const isIdentifier = (v: unknown): v is string => isStr(v) && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(v);
+
+function parseInsertNode(raw: unknown): InsertNode | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const n = raw as Record<string, unknown>;
+  if (n.type === 'element') {
+    if (!isStr(n.tag) || !TAGS.has(n.tag)) return null;
+    const text = n.text ?? null;
+    return text === null || isStr(text) ? { type: 'element', tag: n.tag as InsertTag, text } : null;
+  }
+  if (n.type === 'component') {
+    if (!isStr(n.name) || !/^[A-Za-z][A-Za-z0-9-]*$/.test(n.name)) return null;
+    const file = n.file ?? null;
+    return file === null || (isStr(file) && file.endsWith('.vue')) ? { type: 'component', name: n.name, file } : null;
+  }
+  return null;
+}
 /** Ids, class names and prop names: non-empty, no whitespace, no quotes. */
 const isToken = (v: unknown): v is string => isStr(v) && /^[^\s"'`]+$/.test(v);
 /** Class names, as the engine takes them (Tailwind's `md:p-4`, `w-[10px]`, `content-['x']`): no whitespace, `"`, `<`, `>` or backtick. */
@@ -137,6 +158,20 @@ export function parseEditOp(raw: unknown): EditOp | null {
       if (!(state === null || (isStr(state) && STATES.has(state)))) return null;
       return { kind: 'setStyle', id, property: o.property as StyleProp, value: o.value, state: state as PseudoState | null };
     }
+    case 'delete':
+    case 'duplicate':
+    case 'unwrap':
+      return { kind: o.kind, id };
+    case 'move':
+      return isToken(o.refId) && isPlacement(o.position) ? { kind: 'move', id, refId: o.refId, position: o.position } : null;
+    case 'insert': {
+      const node = parseInsertNode(o.node);
+      return isPlacement(o.position) && node ? { kind: 'insert', id, position: o.position, node } : null;
+    }
+    case 'wrap':
+      return isStr(o.layout) && LAYOUTS.has(o.layout) ? { kind: 'wrap', id, layout: o.layout as WrapLayout } : null;
+    case 'removeImport':
+      return isIdentifier(o.name) ? { kind: 'removeImport', id, name: o.name } : null;
     default:
       return null;
   }

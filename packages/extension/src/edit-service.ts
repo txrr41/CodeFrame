@@ -1,4 +1,4 @@
-import type { EditFailure, EditOp, HistoryState, NodeInfo, SourceEntry, StyleProp } from '@codeframe/core';
+import { cfId, type EditFailure, EditOp, HistoryState, NodeInfo, SourceEntry, StyleProp } from '@codeframe/core';
 import { applyEdit, describeNode, type StyleContext } from '@codeframe/edit-engine';
 import { resolveInside } from './helpers.js';
 import { History } from './history.js';
@@ -32,7 +32,7 @@ export type EditServiceDeps = {
   staleRetry?: { attempts: number; delayMs: number };
 };
 
-export type EditOutcome = { ok: true } | { ok: false; reason: EditFailure; detail: string | null };
+export type EditOutcome = { ok: true; selectId?: string; unusedImport?: string } | { ok: false; reason: EditFailure; detail: string | null };
 export type StepOutcome = { ok: true } | { ok: false; reason: 'empty' | 'stale' | 'dirty' | 'writeFailed' };
 
 const fail = (reason: EditFailure, detail: string | null = null): EditOutcome => ({ ok: false, reason, detail });
@@ -73,6 +73,17 @@ export class EditService {
         entry = deps.entry(op.id);
       }
       if (!entry) return fail('notFound');
+      let ref: SourceEntry | null = null;
+      if (op.kind === 'move') {
+        let found = deps.entry(op.refId);
+        if (!found && !refreshed) {
+          await refresh();
+          found = deps.entry(op.refId);
+        }
+        if (!found) return fail('notFound');
+        if (found.file !== entry.file) return fail('unsupported', 'crossFile');
+        ref = found;
+      }
       const path = resolveInside(deps.root, entry.file);
       if (!path) return fail('outsideRoot');
       if (deps.isDirty(path)) return fail('dirty');
@@ -84,7 +95,7 @@ export class EditService {
       }
       let r: ReturnType<typeof applyEdit>;
       try {
-        r = applyEdit(source, entry, op, deps.styleContext(source), baseName(entry.file));
+        r = applyEdit(source, entry, op, deps.styleContext(source), baseName(entry.file), ref);
       } catch (err) {
         // A source the engine did not expect: answer instead of leaving the panel waiting.
         return fail('unsupported', String(err));
@@ -104,8 +115,12 @@ export class EditService {
       if (deps.isDirty(path)) return fail('dirty');
       const saved = await this.write(path, r.text);
       if (saved === null) return fail('writeFailed');
-      this.history.push({ label: editLabel(op, deps.l10n), files: [{ path, before: source, after: saved }] });
-      return { ok: true };
+      const tag = op.kind === 'insert' ? (op.node.type === 'element' ? op.node.tag : op.node.name) : entry.tag;
+      this.history.push({ label: editLabel(op, deps.l10n, tag), files: [{ path, before: source, after: saved }] });
+      const out: EditOutcome = { ok: true };
+      if (r.select !== undefined) out.selectId = cfId(entry.file, r.select);
+      if (r.unusedImport !== undefined) out.unusedImport = r.unusedImport;
+      return out;
     }
   }
 

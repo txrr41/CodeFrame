@@ -130,3 +130,28 @@ describe('parseWebviewMessage', () => {
     expect(parseWebviewMessage({ type: 'requestSnippet' })).toBeNull();
   });
 });
+
+describe('parseWebviewMessage insert', () => {
+  const msg = (op: Record<string, unknown>) => parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'insert', id: 'x', position: 'inside', ...op } });
+  it('accepts element and component nodes', () => {
+    expect(msg({ node: { type: 'element', tag: 'div', text: null } })).not.toBeNull();
+    expect(msg({ node: { type: 'component', name: 'My-Card', file: 'src/My.vue' } })).not.toBeNull();
+    expect(msg({ node: { type: 'component', name: 'VBtn', file: null } })).not.toBeNull();
+  });
+  it('rejects bad position, tag and file', () => {
+    expect(msg({ position: 'middle', node: { type: 'element', tag: 'div', text: null } })).toBeNull();
+    expect(msg({ node: { type: 'element', tag: 'script', text: null } })).toBeNull();
+    expect(msg({ node: { type: 'component', name: 'A', file: '../x.js' } })).toBeNull();
+    expect(msg({ node: { type: 'component', name: '1A', file: null } })).toBeNull();
+  });
+  it('validates the other structure kinds', () => {
+    const p = (op: Record<string, unknown>) => parseWebviewMessage({ type: 'edit', requestId: 1, op: { id: 'x', ...op } });
+    expect(p({ kind: 'delete' })).not.toBeNull();
+    expect(p({ kind: 'move', refId: 'y', position: 'before' })).not.toBeNull();
+    expect(p({ kind: 'move', refId: 'y', position: 'x' })).toBeNull();
+    expect(p({ kind: 'wrap', layout: 'grid' })).not.toBeNull();
+    expect(p({ kind: 'wrap', layout: 'table' })).toBeNull();
+    expect(p({ kind: 'removeImport', name: 'Foo' })).not.toBeNull();
+    expect(p({ kind: 'removeImport', name: 'a b' })).toBeNull();
+  });
+});
