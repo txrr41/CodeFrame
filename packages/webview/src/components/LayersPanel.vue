@@ -21,7 +21,9 @@ export function flattenTree(tree: TreeNode[], entries: Record<string, SourceEntr
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
+import type { Placement } from '@codeframe/core';
 import { t } from '../i18n';
+import { containerId, rowDropPosition } from '../structure';
 
 const props = withDefaults(
   defineProps<{
@@ -30,10 +32,97 @@ const props = withDefaults(
     selectedKey: string | null;
     /** False in navigate mode: the selection is kept (arrows move from it) but not shown. */
     showSelection?: boolean;
+    /** Rows can be dragged (edit mode). */
+    draggable?: boolean;
+    /** The row a drag is over and where in it the drop would go. */
+    drop?: { key: string; position: Placement; valid: boolean } | null;
   }>(),
-  { showSelection: true },
+  { showSelection: true, draggable: false, drop: null },
 );
-const emit = defineEmits<{ select: [key: string] }>();
+const emit = defineEmits<{
+  select: [key: string];
+  dragStart: [key: string, label: string, x: number, y: number];
+  dragMove: [x: number, y: number];
+  dragEnd: [x: number, y: number];
+}>();
+
+/** The row under a point, or null. */
+function rowAt(x: number, y: number): HTMLElement | null {
+  const hit = document.elementFromPoint?.(x, y)?.closest<HTMLElement>('[data-key]') ?? null;
+  return hit && list.value?.contains(hit) ? hit : null;
+}
+function nodeOf(key: string, nodes: TreeNode[] = props.tree): TreeNode | null {
+  for (const n of nodes) {
+    if (n.key === key) return n;
+    const hit = nodeOf(key, n.children);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** The drag target the layers tree is: it answers where a point would drop at once. */
+defineExpose({
+  containsPoint(x: number, y: number): boolean {
+    const hit = document.elementFromPoint?.(x, y) ?? null;
+    return !!hit && !!list.value?.contains(hit);
+  },
+  probe() {},
+  slotAt(x: number, y: number): { refKey: string; position: Placement } | null {
+    const el = rowAt(x, y);
+    const node = el?.dataset.key ? nodeOf(el.dataset.key) : null;
+    if (!el || !node) return null;
+    const box = el.getBoundingClientRect();
+    return { refKey: node.key, position: rowDropPosition(y - box.top, box.height, !!containerId(node, props.entries)) };
+  },
+});
+
+// Pressing a row and moving past the threshold drags it; less is a click.
+const THRESHOLD = 4;
+const SWALLOW_MS = 300;
+let press: { x: number; y: number; id: number; key: string; label: string; dragging: boolean } | null = null;
+let swallowClick = false;
+let swallowTimer: ReturnType<typeof setTimeout> | undefined;
+function stopSwallow() {
+  swallowClick = false;
+  clearTimeout(swallowTimer);
+}
+function onDown(e: PointerEvent, row: LayerRow) {
+  if (e.button !== 0 || !props.draggable) return;
+  press = { x: e.clientX, y: e.clientY, id: e.pointerId, key: row.key, label: row.label, dragging: false };
+  (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+}
+function onMove(e: PointerEvent) {
+  if (!press || e.pointerId !== press.id) return;
+  if (!press.dragging) {
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < THRESHOLD) return;
+    press.dragging = true;
+    swallowClick = true;
+    clearTimeout(swallowTimer);
+    emit('dragStart', press.key, press.label, e.clientX, e.clientY);
+  }
+  emit('dragMove', e.clientX, e.clientY);
+}
+function onUp(e: PointerEvent) {
+  const p = press;
+  press = null;
+  (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+  if (p?.dragging) {
+    swallowTimer = setTimeout(stopSwallow, SWALLOW_MS);
+    emit('dragEnd', e.clientX, e.clientY);
+  }
+}
+function onCancel() {
+  if (press?.dragging) emit('dragEnd', -1, -1);
+  press = null;
+  stopSwallow();
+}
+function onClick(key: string) {
+  if (swallowClick) {
+    stopSwallow();
+    return;
+  }
+  emit('select', key);
+}
 
 const rows = computed(() => flattenTree(props.tree, props.entries));
 const list = ref<HTMLElement | null>(null);
@@ -87,7 +176,13 @@ watch(
         :aria-selected="showSelection && row.key === selectedKey"
         :tabindex="row.key === focusKey ? 0 : -1"
         :style="{ '--cf-depth': row.depth - 1 }"
-        @click="emit('select', row.key)"
+        :data-drop="drop?.key === row.key ? drop.position : undefined"
+        :data-drop-invalid="drop?.key === row.key && !drop.valid ? '' : undefined"
+        @pointerdown="onDown($event, row)"
+        @pointermove="onMove"
+        @pointerup="onUp"
+        @pointercancel="onCancel"
+        @click="onClick(row.key)"
       >
         <svg class="cf-icon cf-layers__icon" viewBox="0 0 24 24" aria-hidden="true">
           <template v-if="row.kind === 'component'">
@@ -98,6 +193,7 @@ watch(
           </template>
         </svg>
         <span class="cf-layers__label">{{ row.label }}</span>
+        <span v-if="drop?.key === row.key && !drop.valid" class="cf-layers__invalid">{{ t('drop.invalid') }}</span>
       </li>
     </ul>
     <p v-else class="cf-panel__empty">{{ t('layers.empty') }}</p>
@@ -124,8 +220,41 @@ watch(
   gap: 6px;
   height: var(--cf-control-h);
   padding: 0 8px 0 calc(12px + var(--cf-depth) * 12px);
+  position: relative;
   cursor: pointer;
   white-space: nowrap;
+  touch-action: none;
+  user-select: none;
+}
+
+.cf-layers__item[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--cf-accent);
+}
+
+.cf-layers__item[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--cf-accent);
+}
+
+.cf-layers__item[data-drop='inside'] {
+  outline: 2px solid var(--cf-accent);
+  outline-offset: -2px;
+}
+
+.cf-layers__item[data-drop-invalid] {
+  box-shadow: none;
+  outline: 2px dashed var(--cf-error);
+  outline-offset: -2px;
+}
+
+.cf-layers__invalid {
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--cf-error);
+  border-radius: 2px;
+  background: var(--cf-widget);
+  color: var(--cf-error);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .cf-layers__item:hover {

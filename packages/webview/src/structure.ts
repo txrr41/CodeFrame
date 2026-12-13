@@ -57,3 +57,11 @@ export function fileUsages(file: string, entries: Record<string, SourceEntry>): 
   for (const e of Object.values(entries)) if (e.kind === 'component' && pascal(e.tag) === name) n++;
   return n;
 }
+
+/** Where a drop lands on a layers row: the top quarter is before, the bottom quarter after, the middle inside (or by halves when it cannot hold children). */
+export function rowDropPosition(offsetY: number, height: number, canContain: boolean): Placement {
+  if (offsetY < height / 4) return 'before';
+  if (offsetY >= (height * 3) / 4) return 'after';
+  if (canContain) return 'inside';
+  return offsetY < height / 2 ? 'before' : 'after';
+}

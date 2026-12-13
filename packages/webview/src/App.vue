@@ -54,10 +54,11 @@ const selection = useSelectionInspect({
 });
 const { inspected, nodeInfo, infos, overridden, pseudoState, ask, failure, unusedImport } = selection;
 const palette = ref<{ components: { name: string; file: string }[]; library: 'vuetify' | null }>({ components: [], library: null });
+const layersPanel = ref<InstanceType<typeof LayersPanel> | null>(null);
 const drag = useDragController({
   tree,
   entries,
-  targets: () => (canvas.value ? [canvas.value] : []),
+  targets: () => [...(layersPanel.value ? [layersPanel.value] : []), ...(canvas.value ? [canvas.value] : [])],
   send: (op) => selection.send(op),
 });
 /** Where a click on a palette item inserts: relative to the selection, in edit mode. */
@@ -66,6 +67,9 @@ const insertAt = computed(() => (editing.value ? insertPlacement(selected.value,
 /** Palette drags belong to edit mode; in navigate the app is left alone. */
 function onDragStart(node: InsertNode, label: string, x: number, y: number) {
   if (editing.value) drag.begin(node, label, x, y);
+}
+function onLayerDragStart(key: string, label: string, x: number, y: number) {
+  if (editing.value) drag.beginMove(key, label, x, y);
 }
 watch(editing, () => drag.cancel());
 watch(canvas, (c) => {
@@ -361,7 +365,19 @@ onBeforeUnmount(() => {
 
     <LeftPanel class="cf-app__left">
       <template #layers>
-        <LayersPanel :tree="tree" :entries="entries" :selected-key="selected?.key ?? null" :show-selection="editing" @select="onLayerSelect" />
+        <LayersPanel
+          ref="layersPanel"
+          :tree="tree"
+          :entries="entries"
+          :selected-key="selected?.key ?? null"
+          :show-selection="editing"
+          :draggable="editing"
+          :drop="drag.rowDrop.value"
+          @select="onLayerSelect"
+          @drag-start="onLayerDragStart"
+          @drag-move="drag.move"
+          @drag-end="drag.end"
+        />
       </template>
       <template #components>
         <PalettePanel

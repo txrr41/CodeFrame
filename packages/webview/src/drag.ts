@@ -1,16 +1,20 @@
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue';
-import type { DropSlot, EditOp, InsertNode, NodeRef, Rect, SourceEntry, TreeNode } from '@codeframe/core';
+import type { DropSlot, EditOp, InsertNode, NodeRef, Placement, Rect, SourceEntry, TreeNode } from '@codeframe/core';
 import { placementFor, structuralId } from './structure';
 
 export type DragSource = { kind: 'move'; node: NodeRef } | { kind: 'insert'; node: InsertNode };
-export type DragState = { source: DragSource; slot: DropSlot | null; valid: boolean };
+export type DragState = { source: DragSource; slot: DropSlot | null; valid: boolean; /** The slot is a layers row, not a place in the canvas. */ onRows?: boolean };
 export type DropIndicator = { line: Rect; valid: boolean; inside: boolean };
 
 /** Somewhere the pointer can drop: the canvas now (the layers rows later). `probe` asks where a point would land. */
 export type DragTarget = {
   containsPoint(clientX: number, clientY: number): boolean;
   probe(clientX: number, clientY: number, dragKey: string | null): void;
+  /** A target that answers at once (the layers rows) gives the slot under the point instead of being probed. */
+  slotAt?(clientX: number, clientY: number): { refKey: string; position: Placement } | null;
 };
+
+const NO_LINE: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
 /** A probe that never answers must not block the next ones for long. */
 const PROBE_STALE_MS = 300;
@@ -33,6 +37,8 @@ export function useDragController(opts: {
   let current: DragTarget | null = null;
   /** The target the probe in flight was sent to. */
   let probed: DragTarget | null = null;
+  /** The pointer drives this drag (palette or layers), not the runtime. */
+  let pointerDriven = false;
 
   function find(key: string, nodes: TreeNode[] = opts.tree.value): TreeNode | null {
     for (const n of nodes) {
@@ -58,13 +64,19 @@ export function useDragController(opts: {
     return placementFor(ref, slot.position, file, opts.entries.value);
   }
 
-  function set(source: DragSource, slot: DropSlot | null) {
-    state.value = { source, slot, valid: !!slot && placeOf(source, slot) !== null };
+  function set(source: DragSource, slot: DropSlot | null, onRows = false) {
+    state.value = { source, slot, valid: !!slot && placeOf(source, slot) !== null, ...(onRows ? { onRows } : {}) };
   }
 
   const indicator = computed<DropIndicator | null>(() => {
     const s = state.value;
-    return s?.slot ? { line: s.slot.line, valid: s.valid, inside: s.slot.position === 'inside' } : null;
+    return s?.slot && !s.onRows ? { line: s.slot.line, valid: s.valid, inside: s.slot.position === 'inside' } : null;
+  });
+
+  /** The layers row under the pointer and where in it the drop would go, to show on that row. */
+  const rowDrop = computed<{ key: string; position: Placement; valid: boolean } | null>(() => {
+    const s = state.value;
+    return s?.slot && s.onRows ? { key: s.slot.refKey, position: s.slot.position, valid: s.valid } : null;
   });
 
   // --- moving a node of the page: the runtime drives it ---
@@ -97,10 +109,22 @@ export function useDragController(opts: {
     cancel();
   }
 
-  function begin(node: InsertNode, label: string, x: number, y: number): void {
-    state.value = { source: { kind: 'insert', node }, slot: null, valid: false };
+  function start(source: DragSource, label: string, x: number, y: number): void {
+    reset();
+    pointerDriven = true;
+    state.value = { source, slot: null, valid: false };
     ghost.value = { x, y, label };
     window.addEventListener('keydown', onKeydown, true);
+  }
+
+  function begin(node: InsertNode, label: string, x: number, y: number): void {
+    start({ kind: 'insert', node }, label, x, y);
+  }
+
+  /** Dragging a layers row: it moves a node of the page. */
+  function beginMove(key: string, label: string, x: number, y: number): void {
+    const node = find(key);
+    if (node) start({ kind: 'move', node: toRef(node) }, label, x, y);
   }
 
   function probeAt(target: DragTarget, x: number, y: number) {
@@ -111,9 +135,10 @@ export function useDragController(opts: {
 
   function move(x: number, y: number): void {
     const s = state.value;
-    if (!s || s.source.kind !== 'insert') return;
+    if (!s || !pointerDriven) return;
     if (ghost.value) ghost.value = { ...ghost.value, x, y };
-    const target = opts.targets().find((tg) => tg.containsPoint(x, y)) ?? null;
+    // Moving a node from the layers has no probe: only the targets that answer at once count.
+    const target = opts.targets().find((tg) => (s.source.kind === 'insert' || tg.slotAt) && tg.containsPoint(x, y)) ?? null;
     if (target !== current) {
       current = target;
       waiting = null;
@@ -123,6 +148,11 @@ export function useDragController(opts: {
       set(s.source, null);
     }
     if (!target) return;
+    if (target.slotAt) {
+      const at = target.slotAt(x, y);
+      set(s.source, at ? { ...at, line: NO_LINE } : null, true);
+      return;
+    }
     // At most one probe in flight; the latest position waits for its answer.
     if (inflightAt !== null && Date.now() - inflightAt < PROBE_STALE_MS) waiting = { x, y };
     else probeAt(target, x, y);
@@ -134,7 +164,7 @@ export function useDragController(opts: {
     const from = probed;
     inflightAt = null;
     probed = null;
-    if (!s || s.source.kind !== 'insert') return;
+    if (!s || !pointerDriven || s.source.kind !== 'insert') return;
     // The pointer left the target since the probe: the answer is old.
     if (!current || from !== current) return;
     set(s.source, slot);
@@ -152,6 +182,7 @@ export function useDragController(opts: {
     probed = null;
     waiting = null;
     current = null;
+    pointerDriven = false;
     window.removeEventListener('keydown', onKeydown, true);
   }
 
@@ -160,9 +191,14 @@ export function useDragController(opts: {
     const s = state.value;
     // Released outside the target the slot belongs to: cancel.
     const inside = !!current && current.containsPoint(x, y);
-    if (inside && s?.source.kind === 'insert' && s.slot && s.valid) {
+    if (inside && pointerDriven && s?.slot && s.valid) {
       const place = placeOf(s.source, s.slot);
-      if (place) void opts.send({ kind: 'insert', id: place.refId, position: place.position, node: s.source.node });
+      if (place && s.source.kind === 'insert') void opts.send({ kind: 'insert', id: place.refId, position: place.position, node: s.source.node });
+      else if (place && s.source.kind === 'move') {
+        const node = find(s.source.node.key);
+        const id = node ? structuralId(node) : undefined;
+        if (id) void opts.send({ kind: 'move', id, refId: place.refId, position: place.position });
+      }
     }
     reset();
   }
@@ -173,5 +209,5 @@ export function useDragController(opts: {
 
   onBeforeUnmount(reset);
 
-  return { state, indicator, ghost, onDragOver, onDrop, begin, move, onDropSlot, end, cancel };
+  return { state, indicator, ghost, rowDrop, onDragOver, onDrop, begin, beginMove, move, onDropSlot, end, cancel };
 }
