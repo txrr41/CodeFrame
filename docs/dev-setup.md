@@ -71,8 +71,8 @@ In `fixtures/vue-vite` with the dev server running, in Editar mode:
 5. Delete removes the selected element. Ctrl+Z restores it exactly.
 6. Insert from the palette by click (adds inside the selected container) and by dragging a component onto the canvas.
 7. Select the `<p>` and choose "Envolver em flex" (column): a `<div>` with a generated class appears, with `display: flex` in the `<style scoped>` block. "Desagrupar" on that `<div>` brings the `<p>` back.
-8. Dragging over a grid container shows the grid position (row/column) of the drop.
-9. Drag a component from another file's context (a layer that lives in another file) onto `App.vue`: the indicator shows invalid (not allowed) and nothing is written.
+8. Select an element and choose "Envolver em grid": a `<div>` with `display: grid` wraps it. Then drag a palette item and rest the pointer on the Layers tab: it opens (spring-loaded), and dropping on a row inserts there.
+9. Drag the `<h1>` next to the PageHeader's title (the `<h1 class="page-header__title">`, whose template lives in PageHeader.vue): the indicator shows 'Can't drop here' and nothing is written. Dropping it into the middle of the BaseButton's `<button>` (the root of BaseButton.vue) acts on the instance instead: the `<h1>` lands after `<BaseButton>` in `App.vue`.
 10. Delete the `<PageHeader>` (its last use): the panel offers to remove the now unused import. Accepting removes the `import PageHeader` line; Ctrl+Z puts it back.
 
 ### Passe (Laravel + Inertia)
