@@ -16,13 +16,58 @@ const DEFAULT_INDENT = '  ';
 
 const SPACING = /^(margin|padding)-(top|right|bottom|left)$/;
 
-function spacingAbbr(property: StyleProp): string | null {
+type Strategy = 'vuetify' | 'tailwind';
+/** A property that can be written as a utility class: which classes it replaces and the class for a value. */
+type Utility = { matches: (c: string) => boolean; classFor: (value: string) => string | null };
+
+function spacingUtility(strategy: Strategy, property: StyleProp, state: PseudoState | null): Utility | null {
   const m = SPACING.exec(property);
-  return m ? m[1][0] + m[2][0] : null;
+  if (!m) return null;
+  const abbr = m[1][0] + m[2][0];
+  const matcher = utilityMatcher(strategy, abbr, state);
+  return { matches: (c) => matcher.test(c), classFor: (value) => utilityClass(strategy, abbr, value, state) };
+}
+
+const DISPLAY_SETS = {
+  vuetify: ['d-flex', 'd-inline-flex', 'd-block', 'd-inline', 'd-inline-block', 'd-none'],
+  tailwind: ['block', 'inline-block', 'inline', 'flex', 'inline-flex', 'grid', 'inline-grid', 'hidden', 'contents'],
+};
+const DISPLAY_VALUES: Record<Strategy, Record<string, string>> = {
+  vuetify: { flex: 'd-flex', 'inline-flex': 'd-inline-flex', block: 'd-block', none: 'd-none' },
+  tailwind: { flex: 'flex', 'inline-flex': 'inline-flex', grid: 'grid', 'inline-grid': 'inline-grid', block: 'block', 'inline-block': 'inline-block', none: 'hidden' },
+};
+const DIRECTION_SETS = {
+  vuetify: ['flex-row', 'flex-column', 'flex-row-reverse', 'flex-column-reverse'],
+  tailwind: ['flex-row', 'flex-col', 'flex-row-reverse', 'flex-col-reverse'],
+};
+const DIRECTION_VALUES: Record<Strategy, Record<string, string>> = {
+  vuetify: { row: 'flex-row', column: 'flex-column' },
+  tailwind: { row: 'flex-row', column: 'flex-col' },
+};
+
+function layoutUtility(strategy: Strategy, sets: Record<Strategy, string[]>, values: Record<Strategy, Record<string, string>>, state: PseudoState | null): Utility {
+  const prefix = strategy === 'tailwind' && state ? `${state}:` : '';
+  const set = new Set(sets[strategy].map((c) => prefix + c));
+  return {
+    matches: (c) => set.has(c),
+    classFor: (value) => {
+      const cls = values[strategy][value.trim()];
+      return cls === undefined ? null : prefix + cls;
+    },
+  };
+}
+
+/** The utility form of `property` for the strategy (Vuetify: only without `state`), or null when it has none. */
+function utilityFor(strategy: StyleContext['strategy'], property: StyleProp, state: PseudoState | null): Utility | null {
+  if (strategy !== 'vuetify' && strategy !== 'tailwind') return null;
+  if (strategy === 'vuetify' && state) return null;
+  if (property === 'display') return layoutUtility(strategy, DISPLAY_SETS, DISPLAY_VALUES, state);
+  if (property === 'flex-direction') return layoutUtility(strategy, DIRECTION_SETS, DIRECTION_VALUES, state);
+  return spacingUtility(strategy, property, state);
 }
 
 /** The utility class for `value`, or null when the value does not fit the scale. */
-function utilityClass(strategy: 'vuetify' | 'tailwind', abbr: string, value: string, state: PseudoState | null): string | null {
+function utilityClass(strategy: Strategy, abbr: string, value: string, state: PseudoState | null): string | null {
   const m = /^(-?\d+)(px)?$/.exec(value.trim());
   if (!m || (m[2] === undefined && m[1] !== '0' && m[1] !== '-0')) return null;
   const px = Number(m[1]);
@@ -37,7 +82,7 @@ function utilityClass(strategy: 'vuetify' | 'tailwind', abbr: string, value: str
   return `${state ? state + ':' : ''}${negative ? '-' : ''}${abbr}-${n}`;
 }
 
-function utilityMatcher(strategy: 'vuetify' | 'tailwind', abbr: string, state: PseudoState | null): RegExp {
+function utilityMatcher(strategy: Strategy, abbr: string, state: PseudoState | null): RegExp {
   if (strategy === 'vuetify') return new RegExp(`^${abbr}-(n?\\d+|auto)$`);
   const prefix = state ? `${state}:` : '';
   return new RegExp(`^${prefix}-?${abbr}-(\\d+(\\.\\d+)?|px|auto|\\[[^\\]]+\\])$`);
@@ -504,11 +549,9 @@ export function applyStyle(source: string, entry: SourceEntry, op: StyleOp, ctx:
   const generated = findGenerated(node, bases.all);
   const block = scopedBlock(sfc);
 
-  let removeUtilities: string[] = [];
-  const abbr = spacingAbbr(property);
-  const strategy = ctx.strategy;
-  const usesUtilities = !!abbr && (strategy === 'tailwind' || (strategy === 'vuetify' && !state));
-  if (usesUtilities) removeUtilities = staticClasses(node).filter((c) => utilityMatcher(strategy as 'vuetify' | 'tailwind', abbr!, state).test(c));
+  const utility = utilityFor(ctx.strategy, property, state);
+  const usesUtilities = utility !== null;
+  const removeUtilities = utility ? staticClasses(node).filter(utility.matches) : [];
 
   // The element's own rule (spec 7.6 "Estilo herdado"): a utility or a new class would lose to it, or
   // duplicate a BEM element rule. A generated class already in place keeps its own path below.
@@ -529,7 +572,7 @@ export function applyStyle(source: string, entry: SourceEntry, op: StyleOp, ctx:
   // A rule of a class shared with other elements declares the property: a utility would lose to it
   // (Vuetify 4 / Tailwind 4 layers); the generated class below comes later in the block and wins.
   if (usesUtilities && !(own && 'shared' in own && value !== null)) {
-    const cls = value === null ? null : utilityClass(strategy as 'vuetify' | 'tailwind', abbr!, value, state);
+    const cls = value === null ? null : utility!.classFor(value);
     if (value === null || cls) {
       // A scoped declaration for the same property would fight with the utility.
       const unused = !!generated && !!block && removeDecl(ms, source, block, generated, state, property);

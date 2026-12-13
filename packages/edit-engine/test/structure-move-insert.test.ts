@@ -89,7 +89,7 @@ describe('insert', () => {
     const r = ins(src, e(8, 5, 'p'), 'after', node);
     expect(r).toMatchObject({
       ok: true,
-      text: '<script setup>\nimport A from "./A.vue"\nimport BaseButton from \'./components/BaseButton.vue\'\nconst a = 1\n</script>\n\n' + T('  <main>\n    <p>x</p>\n    <BaseButton />\n  </main>'),
+      text: '<script setup>\nimport A from "./A.vue"\nimport BaseButton from "./components/BaseButton.vue"\nconst a = 1\n</script>\n\n' + T('  <main>\n    <p>x</p>\n    <BaseButton />\n  </main>'),
     });
     expect(sel(r, 11)).toBe('<BaseButton');
     const has = '<script setup>\nimport BaseButton from "./components/BaseButton.vue"\n</script>\n' + body;

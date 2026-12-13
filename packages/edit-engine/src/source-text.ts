@@ -67,17 +67,24 @@ export function reindent(text: string, from: string, to: string): string {
 
 export const hasDirective = (n: AstNode, ...names: string[]) => (n.props ?? []).some((p) => p.type === DIRECTIVE && names.includes(p.name ?? ''));
 
+/**
+ * Whether the next significant sibling of `node` is a `v-else` / `v-else-if` element;
+ * null when `node` is not found among its parent's children.
+ */
+export function elseFollows(source: string, node: AstNode): boolean | null {
+  const kids = parentOf(source, node)?.children ?? [];
+  const i = kids.findIndex((c) => c.loc.start.offset === node.loc.start.offset);
+  if (i === -1) return null;
+  const next = nextSignificant(kids, i);
+  return next !== null && next.type === ELEMENT && hasDirective(next, 'else', 'else-if');
+}
+
 /** True when the node belongs to a `v-if` / `v-else-if` / `v-else` chain. */
 export function ifChainProblem(loc: Located): boolean {
   const { node, source } = loc;
   if (hasDirective(node, 'else', 'else-if')) return true;
   if (!hasDirective(node, 'if', 'else-if')) return false;
-  const parent = parentOf(source, node);
-  const kids = parent?.children ?? [];
-  const i = kids.findIndex((c) => c.loc.start.offset === node.loc.start.offset);
-  if (i === -1) return true;
-  const next = nextSignificant(kids, i);
-  return next !== null && next.type === ELEMENT && hasDirective(next, 'else', 'else-if');
+  return elseFollows(source, node) !== false;
 }
 
 /** The first sibling after `kids[i]` that is not a comment or blank text. */

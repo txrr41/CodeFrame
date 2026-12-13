@@ -1,12 +1,11 @@
 import MagicString from 'magic-string';
-import type { InsertNode, Placement, SourceEntry, StructureOp } from '@codeframe/core';
-import { locate } from './locate.js';
-import { fail, type EditResult } from './ops.js';
+import type { InsertNode, Placement, SourceEntry, StructureOp, StyleProp, WrapLayout } from '@codeframe/core';
+import { locate, type Located } from './locate.js';
+import { escapeText, fail, tagInfo, type EditResult } from './ops.js';
 import type { StyleContext } from './context.js';
-import { elementRange, hasDirective, ifChainProblem, indentUnit, nextSignificant, parentOf, reindent, templateAst } from './source-text.js';
+import { applyStyle } from './styles.js';
+import { elementRange, elseFollows, hasDirective, ifChainProblem, indentUnit, parentOf, reindent, templateAst } from './source-text.js';
 import { addImport, hasImport, pascal, relativeSpecifier, removeImport, usesComponent, type TextEdit } from './imports.js';
-import { escapeText, tagInfo } from './ops.js';
-import type { Located } from './locate.js';
 
 const ELEMENT = 1;
 const COMPONENT = 1;
@@ -16,8 +15,8 @@ export function applyStructureOp(
   entry: SourceEntry,
   op: StructureOp,
   ref: SourceEntry | null,
-  _ctx: StyleContext,
-  _fileBase: string,
+  ctx: StyleContext,
+  fileBase: string,
 ): EditResult {
   if (op.kind === 'removeImport') {
     const text = removeImport(source, op.name);
@@ -25,6 +24,8 @@ export function applyStructureOp(
   }
   if (op.kind === 'move') return moveNode(source, entry, ref, op.position);
   if (op.kind === 'insert') return insertNode(source, entry, op.position, op.node);
+  if (op.kind === 'wrap') return wrapNode(source, entry, op.layout, ctx, fileBase);
+  if (op.kind === 'unwrap') return unwrapNode(source, entry);
   if (op.kind !== 'delete' && op.kind !== 'duplicate') return fail('unsupported');
   const loc = locate(source, entry);
   if ('fail' in loc) return fail(loc.fail);
@@ -54,14 +55,11 @@ const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input'
 
 type Target = { edit: TextEdit; /** where the new snippet starts, inside `edit.text` */ at: number };
 
-/** Whether `position` next to `ref` would separate a `v-if` chain; null when it would not. */
+/** Whether `position` next to `ref` would separate a `v-if` chain, or `ref` cannot be placed in its parent. */
 function chainBreak(ref: Located, position: Placement): boolean {
   if (position === 'inside') return false;
   if (position === 'before') return hasDirective(ref.node, 'else', 'else-if');
-  const kids = parentOf(ref.source, ref.node)?.children ?? [];
-  const i = kids.findIndex((c) => c.loc.start.offset === ref.node.loc.start.offset);
-  const next = i === -1 ? null : nextSignificant(kids, i);
-  return next !== null && next.type === ELEMENT && hasDirective(next, 'else', 'else-if');
+  return elseFollows(ref.source, ref.node) !== false;
 }
 
 /** The edit that puts `snippet` (a single element, first line unindented) at `position` of `ref`. */
@@ -82,7 +80,7 @@ function place(ref: Located, position: Placement, snippet: (indent: string) => s
   const t = tagInfo(ref);
   const body = snippet(inner);
   if (t.closeStart === null) {
-    if (!t.selfClosing) return { fail: fail('unsupported') };
+    if (!t.selfClosing) return { fail: fail('unsupported', 'container') };
     let from = t.openEnd - 2;
     while (/\s/.test(source[from - 1])) from--;
     const head = `>${eol}${inner}`;
@@ -141,4 +139,79 @@ function insertNode(source: string, entry: SourceEntry, position: Placement, nod
     if (imp) edits.push(imp);
   }
   return { ok: true, ...applyEdits(source, edits, target.edit, target.at) };
+}
+
+const lineAndColumn = (text: string, offset: number) => {
+  const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+  return { line: text.slice(0, lineStart).split('\n').length, column: offset - lineStart + 1 };
+};
+
+function wrapNode(source: string, entry: SourceEntry, layout: WrapLayout, ctx: StyleContext, fileBase: string): EditResult {
+  const loc = locate(source, entry);
+  if ('fail' in loc) return fail(loc.fail);
+  if (ifChainProblem(loc)) return fail('unsupported', 'ifChain');
+  const { start, end, full } = elementRange(loc);
+  const { indent, eol } = loc;
+  let text: string;
+  let at: number;
+  if (full) {
+    const unit = indentUnit(source);
+    const inner = reindent(source.slice(start, end), indent, indent + unit);
+    text = source.slice(0, full.start) + `${indent}<div>${eol}${indent}${unit}${inner}${eol}${indent}</div>` + source.slice(end);
+    at = full.start + indent.length;
+  } else {
+    text = source.slice(0, start) + '<div>' + source.slice(start, end) + '</div>' + source.slice(end);
+    at = start;
+  }
+  const div: SourceEntry = { id: entry.id, file: entry.file, ...lineAndColumn(text, at), tag: 'div', kind: 'element', inFor: false, inIf: false, inSlot: false };
+  const styles: Array<[StyleProp, string]> =
+    layout === 'grid' ? [['display', 'grid']] : [['display', 'flex'], ['flex-direction', layout === 'flex-row' ? 'row' : 'column']];
+  for (const [property, value] of styles) {
+    const r = applyStyle(text, div, { kind: 'setStyle', id: entry.id, property, value, state: null }, ctx, fileBase);
+    if (!r.ok) return r;
+    text = r.text;
+  }
+  return { ok: true, text, select: at };
+}
+
+const UNWRAP_BLOCKERS = ['if', 'else-if', 'else', 'for', 'show', 'slot'];
+
+function unwrapNode(source: string, entry: SourceEntry): EditResult {
+  const loc = locate(source, entry);
+  if ('fail' in loc) return fail(loc.fail);
+  const { node, indent } = loc;
+  if (node.tagType === COMPONENT) return fail('unsupported', 'component');
+  if (hasDirective(node, ...UNWRAP_BLOCKERS)) return fail('unsupported', 'directive');
+  const t = tagInfo(loc);
+  if (t.closeStart === null) return fail('unsupported', 'container');
+  const { start, end, full } = elementRange(loc);
+  const child = (node.children ?? []).find((c) => c.type === ELEMENT) ?? null;
+  const parent = parentOf(source, node);
+  const fallback = parent && parent.type === ELEMENT ? parent.loc.start.offset : undefined;
+  const result = (text: string, childAt: number | null): EditResult => {
+    const r: EditResult = { ok: true, text };
+    const select = childAt ?? fallback;
+    if (select !== undefined) r.select = select;
+    return r;
+  };
+
+  const openLineEnd = source.indexOf('\n', t.openEnd);
+  const closeLineStart = source.lastIndexOf('\n', t.closeStart - 1) + 1;
+  const ownLines =
+    full !== null &&
+    openLineEnd !== -1 &&
+    openLineEnd < closeLineStart &&
+    /^[ \t\r]*$/.test(source.slice(t.openEnd, openLineEnd)) &&
+    /^[ \t]*$/.test(source.slice(closeLineStart, t.closeStart));
+  if (full && ownLines) {
+    const bodyStart = openLineEnd + 1;
+    const body = source.slice(bodyStart, closeLineStart);
+    const first = /^([ \t]*)\S/m.exec(body);
+    const from = first ? first[1] : indent;
+    const shift = (text: string) => reindent('\n' + text, from, indent).slice(1);
+    const text = source.slice(0, full.start) + shift(body) + source.slice(full.end);
+    return result(text, child ? full.start + shift(source.slice(bodyStart, child.loc.start.offset)).length : null);
+  }
+  const text = source.slice(0, start) + source.slice(t.openEnd, t.closeStart) + source.slice(end);
+  return result(text, child ? child.loc.start.offset - (t.openEnd - start) : null);
 }
