@@ -118,7 +118,7 @@ describe('insert', () => {
   });
   it('refuses inserting a component into its own file', () => {
     const src = '<script setup>\n</script>\n' + MAIN;
-    expect(ins(src, e(5, 5, 'h1'), 'after', { type: 'component', name: 'App', file: 'src/App.vue' })).toEqual({ ok: false, reason: 'unsupported', detail: 'self' });
+    expect(ins(src, e(5, 5, 'h1'), 'after', { type: 'component', name: 'App', file: 'src/App.vue' })).toEqual({ ok: false, reason: 'unsupported', detail: 'selfComponent' });
   });
   it('inserts a library component without import', () => {
     const r = ins(MAIN, e(3, 5, 'h1'), 'after', { type: 'component', name: 'v-btn', file: null });
@@ -127,5 +127,20 @@ describe('insert', () => {
       expect(r.text).toContain('    <v-btn />\n');
       expect(r.text).not.toContain('import');
     }
+  });
+});
+
+describe('move across scopes', () => {
+  const src = T('  <div>\n    <template v-if="ok">\n      <p>a</p>\n    </template>\n    <span>b</span>\n    <ul>\n      <li v-for="item in items">\n        <b>{{ item }}</b>\n      </li>\n    </ul>\n  </div>');
+  it('does not carry an element into a <template v-if>', () => {
+    expect(move(src, e(6, 5, 'span'), e(4, 7, 'p'), 'before')).toEqual({ ok: false, reason: 'unsupported', detail: 'scope' });
+  });
+  it('does not carry an element out of a <template v-if> or a v-for', () => {
+    expect(move(src, e(4, 7, 'p'), e(6, 5, 'span'), 'after')).toEqual({ ok: false, reason: 'unsupported', detail: 'scope' });
+    expect(move(src, e(9, 9, 'b'), e(6, 5, 'span'), 'after')).toEqual({ ok: false, reason: 'unsupported', detail: 'scope' });
+  });
+  it('still moves within one scope, and a v-for element itself', () => {
+    expect(move(src, e(6, 5, 'span'), e(7, 5, 'ul'), 'after')).toMatchObject({ ok: true });
+    expect(move(src, e(8, 7, 'li'), e(6, 5, 'span'), 'before')).toMatchObject({ ok: true });
   });
 });

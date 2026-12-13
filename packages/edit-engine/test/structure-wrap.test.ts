@@ -95,3 +95,16 @@ describe('unwrap', () => {
     expect(sel(r2, 3)).toBe('<p>');
   });
 });
+
+describe('wrap with the style block first', () => {
+  it('wraps in a flex row when <style scoped> comes before <template>', () => {
+    const src = '<style scoped>\n.a {\n  color: red;\n}\n</style>\n\n' + T('  <main>\n    <p>x</p>\n  </main>');
+    const r = wrap(src, e(9, 5, 'p'), 'flex-row');
+    expect(r).toMatchObject({ ok: true });
+    if (r.ok) {
+      expect(r.text).toContain('<div class="app-div">\n      <p>x</p>\n    </div>');
+      expect(r.text).toMatch(/\.app-div \{\n  display: flex;\n  flex-direction: row;\n\}/);
+      expect(sel(r)).toBe('<div');
+    }
+  });
+});

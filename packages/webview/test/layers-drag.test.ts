@@ -113,6 +113,24 @@ describe('layers drag', () => {
     expect(ops()).toEqual([]);
   });
 
+  it('marks another instance of the same v-for item as invalid', async () => {
+    const wrapper = await setup();
+    const frame = wrapper.get('iframe').element as HTMLIFrameElement;
+    const twin: TreeNode[] = [{ ...tree[0]!, children: [leaf('h1#0', 'h1'), leaf('h1#1', 'h1'), ...tree[0]!.children.slice(1)] }];
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'cf:tree', tree: twin }, origin: 'http://localhost:5173', source: frame.contentWindow }));
+    await flushPromises();
+    const src = row(wrapper, 'h1#0').element;
+    ptr(src, 'pointerdown', 5, 5);
+    ptr(src, 'pointermove', 5, 30);
+    const y = over(wrapper, 'h1#1', 19);
+    ptr(src, 'pointermove', 6, y);
+    await flushPromises();
+    expect(row(wrapper, 'h1#1').attributes('data-drop-invalid')).toBeDefined();
+    ptr(src, 'pointerup', 6, y);
+    await flushPromises();
+    expect(ops()).toEqual([]);
+  });
+
   it('inserts a palette item inside a row', async () => {
     const wrapper = await setup();
     await wrapper.get('[role=tab][data-tab=components]').trigger('click');

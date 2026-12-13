@@ -12,6 +12,41 @@ export function usesComponent(templateAst: AstNode, name: string): boolean {
   return walk(templateAst);
 }
 
+const DIRECTIVE = 7;
+const INTERPOLATION = 5;
+
+/**
+ * True when the file still refers to the component `name`: as a tag, as an identifier in a template
+ * expression (`:is="B"`, `{{ B }}`), or anywhere in the scripts other than its import lines.
+ */
+export function usesName(source: string, templateAst: AstNode | null, name: string): boolean {
+  if (templateAst && usesComponent(templateAst, name)) return true;
+  const word = new RegExp(`(^|[^\\w$.])${name.replace(/[$]/g, '\\$')}(?![\\w$])`);
+  const exprs: string[] = [];
+  const walk = (n: AstNode) => {
+    const anyN = n as AstNode & { content?: unknown };
+    if (n.type === INTERPOLATION) exprs.push(String((anyN.content as { content?: string } | undefined)?.content ?? ''));
+    for (const p of n.props ?? []) {
+      const exp = (p as { exp?: { content?: string } }).exp;
+      if (p.type === DIRECTIVE && exp?.content) exprs.push(exp.content);
+    }
+    (n.children ?? []).forEach(walk);
+  };
+  if (templateAst) walk(templateAst);
+  if (exprs.some((e) => word.test(e))) return true;
+  let descriptor;
+  try {
+    descriptor = parse(source).descriptor;
+  } catch {
+    return true;
+  }
+  const code = [descriptor.script?.content ?? '', descriptor.scriptSetup?.content ?? '']
+    .join('\n')
+    .replace(IMPORT_RE, '')
+    .replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
+  return word.test(code);
+}
+
 /** Whether `<script setup>` imports `name` as a default import. */
 export function hasImport(source: string, name: string): boolean {
   return findImport(source, name) !== null;
@@ -64,28 +99,59 @@ export type TextEdit = { from: number; to: number; text: string };
 const IMPORT_RE = /^[ \t]*import\s+(?:type\s+)?(?:[^'";]*?\sfrom\s*)?['"][^'"\n]+['"][ \t]*;?[ \t]*(?:\/\/[^\n]*)?(?:\r?\n|$)/gm;
 const CLAUSE_RE = /^[ \t]*import\s+(?:type\s+)?([^'";]*?)\s*\bfrom\s*['"]/gm;
 
-/** Whether some import of `<script setup>` binds the identifier `name`, in any form. */
-function bindsName(body: string, name: string): boolean {
+/**
+ * How some import of `<script setup>` binds the identifier `name`: the path of a default (non-type)
+ * import, `'other'` for any other form (named, namespace, type-only), null when none binds it.
+ */
+function bindingOf(body: string, name: string): { path: string } | 'other' | null {
   for (const m of body.matchAll(CLAUSE_RE)) {
     const clause = m[1];
+    const typeOnly = /^[ \t]*import\s+type\s/.test(m[0]);
     const named = /\{([^}]*)\}/.exec(clause);
     const rest = named ? clause.replace(named[0], '') : clause;
-    const locals = [...rest.matchAll(/(?:\*\s*as\s+)?([\w$]+)/g)].map((x) => x[1]).filter((x) => x !== 'as');
+    const defaults = [...rest.matchAll(/(\*\s*as\s+)?([\w$]+)/g)].filter((x) => x[2] !== 'as');
+    for (const d of defaults)
+      if (d[2] === name) {
+        if (typeOnly || d[1]) return 'other';
+        const path = /from\s*['"]([^'"\n]+)['"]/.exec(body.slice(m.index))?.[1];
+        return path === undefined ? 'other' : { path };
+      }
     for (const part of (named ? named[1] : '').split(',')) {
       const t = /^\s*(?:type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part);
-      if (t) locals.push(t[2] ?? t[1]);
+      if (t && (t[2] ?? t[1]) === name) return 'other';
     }
-    if (locals.includes(name)) return true;
   }
-  return false;
+  return null;
 }
 
+/** The path segments of `p` with a `.vue` extension, as a string. */
+const withVue = (segs: string[]) => {
+  const out = [...segs];
+  if (out.length > 0 && !/\.vue$/.test(out[out.length - 1])) out[out.length - 1] += '.vue';
+  return out.join('/');
+};
 
 /**
- * The edit that makes `<script setup>` import `name` from `specifier`: null when it already does,
- * `'nameTaken'` when the name comes from another path, `'noScriptSetup'` when only a plain `<script>` exists.
+ * Whether the import specifier `spec`, written in the file `from`, names the file `to` (both relative
+ * to the same root). Relative paths are resolved; an alias such as `@/x/A.vue` or `~/x/A.vue` matches
+ * when `to` ends with `x/A.vue`. A bare package name never matches.
  */
-export function addImport(source: string, name: string, specifier: string, eol: string): TextEdit | null | 'nameTaken' | 'noScriptSetup' {
+export function sameModule(spec: string, from: string, to: string): boolean {
+  const target = withVue(normalise(to));
+  if (/^\.\.?\//.test(spec)) return withVue(normalise(normalise(from).slice(0, -1).join('/') + '/' + spec)) === target;
+  const alias = /^(?:@@|~@|@|~)\/(.+)$/.exec(spec);
+  if (!alias) return false;
+  const rest = withVue(normalise(alias[1]));
+  return target === rest || target.endsWith('/' + rest);
+}
+
+/**
+ * The edit that makes `<script setup>` of the file `fromFile` import `name` from the file `toFile`:
+ * null when it already does (by any path that names that file), `'nameTaken'` when the name is bound
+ * to something else, `'noScriptSetup'` when only a plain `<script>` exists.
+ */
+export function addImport(source: string, name: string, fromFile: string, toFile: string, eol: string): TextEdit | null | 'nameTaken' | 'noScriptSetup' {
+  const specifier = relativeSpecifier(fromFile, toFile);
   let descriptor;
   try {
     descriptor = parse(source).descriptor;
@@ -100,11 +166,10 @@ export function addImport(source: string, name: string, specifier: string, eol: 
     if (at < 0) return 'noScriptSetup';
     return { from: at, to: at, text: `<script setup>${eol}${line}${eol}</script>${eol}${eol}` };
   }
-  const found = findImport(source, name);
-  if (found) return found.path === specifier ? null : 'nameTaken';
   const from = block.loc.start.offset;
   const body = source.slice(from, block.loc.end.offset);
-  if (bindsName(body, name)) return null;
+  const bound = bindingOf(body, name);
+  if (bound !== null) return bound !== 'other' && sameModule(bound.path, fromFile, toFile) ? null : 'nameTaken';
   let last: RegExpExecArray | null = null;
   for (const m of body.matchAll(IMPORT_RE)) last = m;
   if (last) {

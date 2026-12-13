@@ -13,9 +13,10 @@ export function structuralId(node: Ref): string | undefined {
   return node.useIds[0] ?? node.ownId;
 }
 
-/** The id of the node when it is an element (it can hold children); undefined for a component use. */
+/** The id of the node when it is an element that can hold children; undefined for a component use or a void tag (`<img>`). */
 export function containerId(node: Ref, entries: Record<string, SourceEntry>): string | undefined {
-  return node.ownId && entries[node.ownId]?.kind === 'element' ? node.ownId : undefined;
+  const e = node.ownId ? entries[node.ownId] : undefined;
+  return e?.kind === 'element' && !VOID_TAGS.has(e.tag.toLowerCase()) ? node.ownId : undefined;
 }
 
 /**
@@ -49,7 +50,7 @@ export function insertPlacement(selected: NodeRef | null, entries: Record<string
   if (!selected) return null;
   // The root of a component is used from elsewhere: a new element goes after its use, not inside the template.
   const inside = selected.useIds.length ? undefined : containerId(selected, entries);
-  if (inside && !VOID_TAGS.has((entries[inside]?.tag ?? '').toLowerCase())) return { refId: inside, position: 'inside' };
+  if (inside) return { refId: inside, position: 'inside' };
   const id = structuralId(selected);
   return id ? { refId: id, position: 'after' } : null;
 }

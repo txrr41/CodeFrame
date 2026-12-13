@@ -108,3 +108,18 @@ it('flattens untagged wrappers when looking for children', () => {
   hit(q('[data-cf=l]'));
   expect(dropSlotAt(document, 50, 80, null, keyOf)).toMatchObject({ refKey: 'a#0', position: 'after' });
 });
+
+it('a one-column grid picks the card under the point, with a horizontal line', () => {
+  (q('[data-cf=list]') as HTMLElement).style.display = 'grid';
+  hit(q('[data-cf=list]'));
+  expect(dropSlotAt(document, 50, 80, null, keyOf)).toEqual({ refKey: 'p3#0', position: 'after', line: { x: 0, y: 88, width: 100, height: 2 } });
+});
+
+it('a wrapping row picks the nearest child on the second line', () => {
+  (q('[data-cf=list]') as HTMLElement).style.display = 'flex';
+  rect(q('[data-cf=p1]'), [0, 0, 50, 30]);
+  rect(q('[data-cf=p2]'), [50, 0, 50, 30]);
+  rect(q('[data-cf=p3]'), [0, 40, 50, 30]);
+  hit(q('[data-cf=list]'));
+  expect(dropSlotAt(document, 40, 60, null, keyOf)).toMatchObject({ refKey: 'p3#0', position: 'after', line: { x: 0, y: 68, width: 50, height: 2 } });
+});

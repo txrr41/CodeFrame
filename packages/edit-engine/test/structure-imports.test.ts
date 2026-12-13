@@ -26,17 +26,29 @@ describe('addImport style', () => {
 
 describe('addImport existing bindings', () => {
   const same = [
-    "import { BaseButton } from './other.ts'\n",
     "import BaseButton, { y } from './components/BaseButton.vue'\n",
-    "import { x as BaseButton } from './other.ts'\n",
     "import BaseButton from './components/BaseButton.vue' // the button\n",
-    "import * as BaseButton from './other.ts'\n",
+    "import BaseButton from '@/components/BaseButton.vue'\n",
+    "import BaseButton from './components/BaseButton'\n",
   ];
   for (const s of same)
     it(`adds nothing for ${s.trim()}`, () => {
       const r = add(s);
       expect(r).toMatchObject({ ok: true });
       if (r.ok) expect(r.text.match(/BaseButton/g)!.length).toBe(s.match(/BaseButton/g)!.length + 1);
+    });
+  const other = [
+    "import { BaseButton } from './other.ts'\n",
+    "import { x as BaseButton } from './other.ts'\n",
+    "import * as BaseButton from './other.ts'\n",
+    "import type BaseButton from './components/BaseButton.vue'\n",
+    "import { BaseButton } from 'ui-lib'\n",
+    "import BaseButton from 'ui-lib'\n",
+    "import BaseButton from '@/admin/BaseButton.vue'\n",
+  ];
+  for (const s of other)
+    it(`refuses a name bound by ${s.trim()}`, () => {
+      expect(add(s)).toEqual({ ok: false, reason: 'unsupported', detail: 'nameTaken' });
     });
   it('still refuses a plain default import from another path', () => {
     expect(add("import BaseButton from './other/BaseButton.vue'\n")).toEqual({ ok: false, reason: 'unsupported', detail: 'nameTaken' });
@@ -86,5 +98,24 @@ describe('structure refusals', () => {
       reason: 'unsupported',
       detail: 'ifChain',
     });
+  });
+});
+
+describe('unused import', () => {
+  const del = (src: string, line: number) => applyEdit(src, e(line, 5, 'BaseButton'), { kind: 'delete', id: 'x' }, ctx, 'App');
+  const head = "<script setup>\nimport BaseButton from './components/BaseButton.vue'\n";
+  it('is offered when nothing else refers to the component', () => {
+    const r = del(`${head}</script>\n<template>\n  <main>\n    <BaseButton />\n  </main>\n</template>\n`, 6);
+    expect(r).toMatchObject({ ok: true, unusedImport: 'BaseButton' });
+  });
+  it('is not offered while :is or the script still use it', () => {
+    const viaIs = del(`${head}</script>\n<template>\n  <main>\n    <BaseButton />\n    <component :is="BaseButton" />\n  </main>\n</template>\n`, 6);
+    expect(viaIs.ok && viaIs.unusedImport).toBeFalsy();
+    const viaScript = del(`${head}const list = [BaseButton]\n</script>\n<template>\n  <main>\n    <BaseButton />\n  </main>\n</template>\n`, 7);
+    expect(viaScript.ok && viaScript.unusedImport).toBeFalsy();
+  });
+  it('removeImport refuses while an expression uses it', () => {
+    const src = `${head}</script>\n<template>\n  <component :is="BaseButton" />\n</template>\n`;
+    expect(applyEdit(src, e(5, 3, 'component'), { kind: 'removeImport', id: 'x', name: 'BaseButton' }, ctx, 'App')).toEqual({ ok: false, reason: 'unsupported', detail: 'inUse' });
   });
 });

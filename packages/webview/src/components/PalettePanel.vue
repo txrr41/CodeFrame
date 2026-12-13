@@ -38,7 +38,12 @@ const groups = computed<{ id: string; title: string; items: Item[] }[]>(() => {
     {
       id: 'project',
       title: t('palette.project'),
-      items: props.components.map((c) => ({ id: c.name, label: c.name, node: (): InsertNode => ({ type: 'component', name: c.name, file: c.file }) })),
+      items: props.components.map((c) => ({
+        id: c.file,
+        // Two components with the same name in different folders show their folder.
+        label: props.components.filter((o) => o.name === c.name).length > 1 ? `${c.name} (${c.file.split('/').slice(0, -1).join('/')})` : c.name,
+        node: (): InsertNode => ({ type: 'component', name: c.name, file: c.file }),
+      })),
     },
   ];
   if (props.library === 'vuetify') {

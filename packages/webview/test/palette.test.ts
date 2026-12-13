@@ -90,6 +90,21 @@ describe('palette', () => {
     expect(ops()).toEqual([{ kind: 'insert', id: 'sec', position: 'inside', node: { type: 'component', name: 'v-btn', file: null } }]);
   });
 
+  it('two components with the same name show their folder and stay distinct', async () => {
+    const wrapper = await setup();
+    ext({
+      type: 'palette',
+      components: [
+        { name: 'Button', file: 'src/admin/Button.vue' },
+        { name: 'Button', file: 'src/components/Button.vue' },
+      ],
+      library: null,
+    });
+    await flushPromises();
+    expect(item(wrapper, 'src/admin/Button.vue').text()).toContain('Button (src/admin)');
+    expect(item(wrapper, 'src/components/Button.vue').text()).toContain('Button (src/components)');
+  });
+
   it('switches tabs with the arrow keys', async () => {
     const wrapper = await setup();
     await wrapper.get('[role=tab][data-tab=components]').trigger('keydown', { key: 'ArrowLeft' });

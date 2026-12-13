@@ -69,6 +69,12 @@ describe('structure', () => {
     expect(insertPlacement(null, entries)).toBeNull();
   });
 
+  it('a void tag is no container: a drop inside it is refused', () => {
+    expect(containerId(ref('k', 'img'), entries)).toBeUndefined();
+    expect(placementFor(ref('k', 'img'), 'inside', 'src/App.vue', entries)).toBeNull();
+    expect(placementFor(ref('k', 'img'), 'after', 'src/App.vue', entries)).toEqual({ refId: 'img', position: 'after' });
+  });
+
   it('fileUsages counts the uses of a component file', () => {
     expect(fileUsages('src/components/BaseButton.vue', entries)).toBe(2);
     expect(fileUsages('src/App.vue', entries)).toBe(0);

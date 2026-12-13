@@ -1,11 +1,12 @@
 import MagicString from 'magic-string';
+import { parse } from '@vue/compiler-sfc';
 import type { InsertNode, Placement, SourceEntry, StructureOp, StyleProp, WrapLayout } from '@codeframe/core';
 import { locate, type AstNode, type Located } from './locate.js';
 import { escapeText, fail, tagInfo, type EditResult } from './ops.js';
 import type { StyleContext } from './context.js';
 import { applyStyle } from './styles.js';
 import { elementRange, elseFollows, hasDirective, ifChainProblem, indentUnit, parentOf, reindent, templateAst } from './source-text.js';
-import { addImport, hasImport, pascal, relativeSpecifier, removeImport, usesComponent, type TextEdit } from './imports.js';
+import { addImport, hasImport, pascal, removeImport, usesName, type TextEdit } from './imports.js';
 
 const ELEMENT = 1;
 const COMPONENT = 1;
@@ -21,7 +22,7 @@ export function applyStructureOp(
   if (op.kind === 'removeImport') {
     // The import of a component the template still uses must stay (it may have come back with an undo).
     const ast = templateAst(source);
-    if (ast && usesComponent(ast, op.name)) return fail('unsupported', 'inUse');
+    if (usesName(source, ast, op.name)) return fail('unsupported', 'inUse');
     const text = removeImport(source, op.name);
     return text === null ? fail('notFound') : { ok: true, text };
   }
@@ -49,7 +50,7 @@ export function applyStructureOp(
   if (loc.node.tagType === COMPONENT && loc.node.tag) {
     const name = hasImport(text, loc.node.tag) ? loc.node.tag : pascal(loc.node.tag);
     const ast = templateAst(text);
-    if (ast && hasImport(text, name) && !usesComponent(ast, name)) result.unusedImport = name;
+    if (ast && hasImport(text, name) && !usesName(text, ast, name)) result.unusedImport = name;
   }
   return result;
 }
@@ -105,6 +106,21 @@ function applyEdits(source: string, edits: TextEdit[], mark: TextEdit, at: numbe
   return { text, select: mark.from + shift + at };
 }
 
+/**
+ * The nearest ancestor (from `n` up, `n` included) that gives its children a condition or variables:
+ * a `<template>` wrapper, or an element with `v-for` / `v-slot`. Its offset, or -1 at the top level.
+ * A move must not carry an element into or out of one, or it would change when it renders or what it can use.
+ */
+function scopeOf(source: string, n: AstNode | null): number {
+  while (n) {
+    const up = parentOf(source, n);
+    if (up === null) return -1;
+    if (n.type === ELEMENT && (n.tag === 'template' || hasDirective(n, 'for', 'slot'))) return n.loc.start.offset;
+    n = up;
+  }
+  return -1;
+}
+
 function moveNode(source: string, entry: SourceEntry, ref: SourceEntry | null, position: Placement): EditResult {
   if (ref === null) return fail('notFound');
   if (ref.file !== entry.file) return fail('unsupported', 'crossFile');
@@ -115,6 +131,8 @@ function moveNode(source: string, entry: SourceEntry, ref: SourceEntry | null, p
   const { start, end, full } = elementRange(loc);
   if (rloc.node.loc.start.offset >= start && rloc.node.loc.end.offset <= end) return fail('unsupported', 'self');
   if (ifChainProblem(loc) || chainBreak(rloc, position)) return fail('unsupported', 'ifChain');
+  const destination = position === 'inside' ? rloc.node : parentOf(source, rloc.node);
+  if (scopeOf(source, parentOf(source, loc.node)) !== scopeOf(source, destination)) return fail('unsupported', 'scope');
   const moved = source.slice(start, end);
   const target = place(rloc, position, (indent) => reindent(moved, loc.indent, indent));
   if ('fail' in target) return target.fail;
@@ -125,7 +143,7 @@ function moveNode(source: string, entry: SourceEntry, ref: SourceEntry | null, p
 
 function insertNode(source: string, entry: SourceEntry, position: Placement, node: InsertNode): EditResult {
   // A component cannot be used inside its own template (it would render itself forever).
-  if (node.type === 'component' && node.file !== null && node.file === entry.file) return fail('unsupported', 'self');
+  if (node.type === 'component' && node.file !== null && node.file === entry.file) return fail('unsupported', 'selfComponent');
   const loc = locate(source, entry);
   if ('fail' in loc) return fail(loc.fail);
   if (chainBreak(loc, position)) return fail('unsupported', 'ifChain');
@@ -139,12 +157,21 @@ function insertNode(source: string, entry: SourceEntry, position: Placement, nod
   if ('fail' in target) return target.fail;
   const edits = [target.edit];
   if (node.type === 'component' && node.file !== null) {
-    const imp = addImport(source, node.name, relativeSpecifier(entry.file, node.file), loc.eol);
+    const imp = addImport(source, node.name, entry.file, node.file, loc.eol);
     if (imp === 'nameTaken' || imp === 'noScriptSetup') return fail('unsupported', imp);
     if (imp) edits.push(imp);
   }
   return { ok: true, ...applyEdits(source, edits, target.edit, target.at) };
 }
+
+/** Offset of the `<template>` block's tag in an SFC, or null. */
+const templateStart = (text: string): number | null => {
+  try {
+    return parse(text).descriptor.template?.loc.start.offset ?? null;
+  } catch {
+    return null;
+  }
+};
 
 const lineAndColumn = (text: string, offset: number) => {
   const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
@@ -168,12 +195,16 @@ function wrapNode(source: string, entry: SourceEntry, layout: WrapLayout, ctx: S
     text = source.slice(0, start) + '<div>' + source.slice(start, end) + '</div>' + source.slice(end);
     at = start;
   }
-  const div: SourceEntry = { id: entry.id, file: entry.file, ...lineAndColumn(text, at), tag: 'div', kind: 'element', inFor: false, inIf: false, inSlot: false };
   const styles: Array<[StyleProp, string]> =
     layout === 'grid' ? [['display', 'grid']] : [['display', 'flex'], ['flex-direction', layout === 'flex-row' ? 'row' : 'column']];
   for (const [property, value] of styles) {
+    const div: SourceEntry = { id: entry.id, file: entry.file, ...lineAndColumn(text, at), tag: 'div', kind: 'element', inFor: false, inIf: false, inSlot: false };
     const r = applyStyle(text, div, { kind: 'setStyle', id: entry.id, property, value, state: null }, ctx, fileBase);
     if (!r.ok) return r;
+    // A style block above the template moves the div: the text before it inside the template is unchanged.
+    const before = templateStart(text);
+    const after = templateStart(r.text);
+    if (before !== null && after !== null) at += after - before;
     text = r.text;
   }
   return { ok: true, text, select: at };

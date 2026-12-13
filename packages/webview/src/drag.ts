@@ -83,8 +83,8 @@ export function useDragController(opts: {
     const node = find(source.node.key);
     const id = node ? structuralId(node) : undefined;
     const file = id ? opts.entries.value[id]?.file : undefined;
-    // Not into itself or its own children; the other element must be in the same file.
-    if (!node || !file || contains(node, slot.refKey)) return null;
+    // Not into itself, its own children or another instance of itself (a v-for item); same file only.
+    if (!node || !file || contains(node, slot.refKey) || structuralId(ref) === id) return null;
     return placementFor(ref, slot.position, file, opts.entries.value);
   }
 

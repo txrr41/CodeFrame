@@ -18,6 +18,17 @@ function childAxis(doc: Document, container: Element | null): Axis {
   return 'y';
 }
 
+/** 'x' when some other child shares `el`'s row (they sit side by side), else 'y' (they are stacked). */
+function rowAxis(el: Element, children: Element[]): Axis {
+  const r = rectOf(el);
+  const sameRow = children.some((c) => {
+    if (c === el) return false;
+    const o = rectOf(c);
+    return o.y < r.y + r.height && o.y + o.height > r.y;
+  });
+  return sameRow ? 'x' : 'y';
+}
+
 const rectOf = (el: Element): Rect => {
   const r = el.getBoundingClientRect();
   return { x: r.x, y: r.y, width: r.width, height: r.height };
@@ -64,16 +75,16 @@ export function dropSlotAt(
 
   const children = taggedChildren(target, dragged);
   if (children.length > 0) {
-    const axis = childAxis(doc, target);
+    // Nearest child in both axes: a one-column grid or a wrapping row stacks children in either direction.
     const dist = (el: Element) => {
       const r = rectOf(el);
-      const p = axis === 'x' ? x : y;
-      const start = axis === 'x' ? r.x : r.y;
-      const end = start + (axis === 'x' ? r.width : r.height);
-      return p < start ? start - p : p > end ? p - end : 0;
+      const dx = x < r.x ? r.x - x : x > r.x + r.width ? x - r.x - r.width : 0;
+      const dy = y < r.y ? r.y - y : y > r.y + r.height ? y - r.y - r.height : 0;
+      return dx * dx + dy * dy;
     };
     let best = children[0]!;
     for (const c of children) if (dist(c) < dist(best)) best = c;
+    const axis = children.length > 1 ? rowAxis(best, children) : childAxis(doc, target);
     return around(best, axis, x, y, keyOf);
   }
 
