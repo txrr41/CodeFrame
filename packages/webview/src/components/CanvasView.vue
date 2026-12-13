@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { HostToRuntime, InspectData, Mode, NodeRef, Rect, RuntimeToHost, TreeNode } from '@codeframe/core';
+import type { DropSlot, HostToRuntime, InspectData, Mode, NodeRef, Rect, RuntimeToHost, TreeNode } from '@codeframe/core';
 import { t } from '../i18n';
 import SelectionOverlay from './SelectionOverlay.vue';
 
@@ -13,6 +13,8 @@ const props = defineProps<{
   mode: Mode;
   selectedKey: string | null;
   label: string;
+  /** Where a drag would drop: drawn over the app. */
+  dropIndicator?: { line: Rect; valid: boolean; inside?: boolean } | null;
 }>();
 type CanvasKey = 'Escape' | 'e' | 'undo' | 'redo' | 'delete' | 'duplicate' | 'moveUp' | 'moveDown';
 const CANVAS_KEYS = new Set<unknown>(['Escape', 'e', 'undo', 'redo', 'delete', 'duplicate', 'moveUp', 'moveDown']);
@@ -25,6 +27,11 @@ const emit = defineEmits<{
   ready: [];
   inspected: [key: string, data: InspectData];
   textCommit: [key: string, text: string];
+  /** The runtime is dragging the node `key` over `slot` (null: over nothing). */
+  dragOver: [key: string, slot: DropSlot | null];
+  drop: [key: string, slot: DropSlot];
+  /** The answer to the latest `probe`. */
+  dropSlot: [slot: DropSlot | null];
 }>();
 
 const container = ref<HTMLElement | null>(null);
@@ -60,11 +67,36 @@ function send(msg: HostToRuntime) {
 }
 
 /** Messages from the parent (inspect, force state) go out only after the handshake; before it the runtime would drop them. */
+let probeSeq = 0;
+
 defineExpose({
   post(msg: HostToRuntime): void {
     if (ready.value) send(msg);
   },
+  /** Asks where a drop at the pointer (viewport pixels of the webview) would land; answered by `dropSlot`. */
+  probe(clientX: number, clientY: number, dragKey: string | null): void {
+    const r = frame.value?.getBoundingClientRect();
+    if (!ready.value || !r) return;
+    send({ type: 'cf:dropProbe', probe: ++probeSeq, x: (clientX - r.left) / scale.value, y: (clientY - r.top) / scale.value, dragKey });
+  },
+  /** The point (viewport pixels of the webview) is over the app. */
+  containsPoint(clientX: number, clientY: number): boolean {
+    const r = frame.value?.getBoundingClientRect();
+    return !!r && clientX >= r.left && clientX < r.right && clientY >= r.top && clientY < r.bottom;
+  },
 });
+
+const POSITIONS = new Set<unknown>(['before', 'after', 'inside']);
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/** The runtime is the user's app: what it sends is checked. */
+function asDropSlot(d: unknown): DropSlot | null {
+  const v = d as Partial<DropSlot> | null;
+  if (typeof v !== 'object' || v === null || typeof v.refKey !== 'string' || !POSITIONS.has(v.position)) return null;
+  const l = v.line as Partial<Rect> | null | undefined;
+  if (typeof l !== 'object' || l === null || !finite(l.x) || !finite(l.y) || !finite(l.width) || !finite(l.height)) return null;
+  return { refKey: v.refKey, position: v.position!, line: { x: l.x, y: l.y, width: l.width, height: l.height } };
+}
 
 function isInspectData(d: unknown): d is InspectData {
   const v = d as Partial<InspectData> | null;
@@ -119,6 +151,23 @@ function onMessage(e: MessageEvent) {
       // Shortcuts pressed while the focus is inside the app.
       if (CANVAS_KEYS.has(msg.key)) emit('key', msg.key as CanvasKey);
       break;
+    case 'cf:dragOver': {
+      if (typeof msg.key !== 'string') break;
+      // A malformed slot is no slot.
+      emit('dragOver', msg.key, msg.slot === null ? null : asDropSlot(msg.slot));
+      break;
+    }
+    case 'cf:drop': {
+      const slot = asDropSlot(msg.slot);
+      if (typeof msg.key === 'string' && slot) emit('drop', msg.key, slot);
+      break;
+    }
+    case 'cf:dropSlot': {
+      // Only the answer to the latest probe counts.
+      if (msg.probe !== probeSeq) break;
+      emit('dropSlot', msg.slot === null ? null : asDropSlot(msg.slot));
+      break;
+    }
     case 'cf:inspected':
       if (typeof msg.key === 'string' && isInspectData(msg.data)) emit('inspected', msg.key, msg.data);
       break;
@@ -179,7 +228,14 @@ onBeforeUnmount(() => {
   <div ref="container" class="cf-canvas" :data-mode="mode">
     <div class="cf-canvas__stage">
       <iframe ref="frame" class="cf-canvas__frame" :src="appUrl" :title="t('canvas.frameTitle')" :style="frameStyle" @load="onLoad" />
-      <SelectionOverlay v-if="showOverlay" :selected="selectedRect" :hover="hoverRect" :scale="scale" :label="label" />
+      <SelectionOverlay
+        v-if="showOverlay || dropIndicator"
+        :selected="showOverlay ? selectedRect : null"
+        :hover="showOverlay ? hoverRect : null"
+        :scale="scale"
+        :label="label"
+        :drop-indicator="dropIndicator ?? null"
+      />
     </div>
   </div>
 </template>

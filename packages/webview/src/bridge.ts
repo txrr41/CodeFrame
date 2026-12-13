@@ -8,7 +8,7 @@ declare global {
 
 type Handler<T extends ExtToWebview['type']> = (msg: Extract<ExtToWebview, { type: T }>) => void;
 
-const EXT_TYPES = new Set<string>(['state', 'map', 'setLocale', 'snippet', 'snippetError', 'editResult', 'nodeInfo', 'history'] satisfies ExtToWebview['type'][]);
+const EXT_TYPES = new Set<string>(['state', 'map', 'setLocale', 'snippet', 'snippetError', 'editResult', 'nodeInfo', 'history', 'palette'] satisfies ExtToWebview['type'][]);
 
 let api: VsCodeApi | undefined;
 

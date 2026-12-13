@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { Mode, NodeRef, RuntimeInfo, SourceEntry, StatusItem, TreeNode } from '@codeframe/core';
+import type { InsertNode, Mode, NodeRef, RuntimeInfo, SourceEntry, StatusItem, TreeNode } from '@codeframe/core';
 import { useBridge } from './bridge';
 import { useEdit } from './edit';
 import { primaryId } from './ids';
 import { setLocale, t } from './i18n';
 import { useSelectionInspect } from './selection-inspect';
-import { siblingMove, structuralId } from './structure';
+import { useDragController } from './drag';
+import { insertPlacement, siblingMove, structuralId } from './structure';
 import CanvasView from './components/CanvasView.vue';
 import CodePeek from './components/CodePeek.vue';
 import InspectorPanel from './components/InspectorPanel.vue';
 import LayersPanel from './components/LayersPanel.vue';
+import LeftPanel from './components/LeftPanel.vue';
+import PalettePanel from './components/PalettePanel.vue';
 import PropertiesPanel from './components/properties/PropertiesPanel.vue';
 import StatusBar from './components/StatusBar.vue';
 import SystemStopped from './components/SystemStopped.vue';
@@ -50,6 +53,21 @@ const selection = useSelectionInspect({
   },
 });
 const { inspected, nodeInfo, infos, overridden, pseudoState, ask, failure, unusedImport } = selection;
+const palette = ref<{ components: { name: string; file: string }[]; library: 'vuetify' | null }>({ components: [], library: null });
+const drag = useDragController({
+  tree,
+  entries,
+  targets: () => (canvas.value ? [canvas.value] : []),
+  send: (op) => selection.send(op),
+});
+/** Where a click on a palette item inserts: relative to the selection, in edit mode. */
+const insertAt = computed(() => (editing.value ? insertPlacement(selected.value, entries.value) : null));
+
+function insertNode(node: InsertNode) {
+  const at = insertAt.value;
+  if (at) void selection.send({ kind: 'insert', id: at.refId, position: at.position, node });
+}
+
 /** Id picked in the scope bar for the selected node; null is the default target. */
 const scopeChoice = ref<string | null>(null);
 
@@ -297,6 +315,9 @@ onMounted(() => {
     bridge.on('map', (m) => {
       entries.value = Object.fromEntries(m.entries.map((e) => [e.id, e]));
     }),
+    bridge.on('palette', (m) => {
+      palette.value = { components: m.components, library: m.library };
+    }),
     bridge.on('snippet', (m) => {
       if (m.id !== pendingSnippet.value) return;
       pendingSnippet.value = null;
@@ -329,10 +350,22 @@ onBeforeUnmount(() => {
       @redo="selection.redo()"
     />
 
-    <LayersPanel class="cf-app__left" :tree="tree" :entries="entries" :selected-key="selected?.key ?? null"
-      :show-selection="editing"
-      @select="onLayerSelect"
-    />
+    <LeftPanel class="cf-app__left">
+      <template #layers>
+        <LayersPanel :tree="tree" :entries="entries" :selected-key="selected?.key ?? null" :show-selection="editing" @select="onLayerSelect" />
+      </template>
+      <template #components>
+        <PalettePanel
+          :components="palette.components"
+          :library="palette.library"
+          :can-insert="!!insertAt"
+          @insert="insertNode"
+          @drag-start="drag.begin"
+          @drag-move="drag.move"
+          @drag-end="drag.end"
+        />
+      </template>
+    </LeftPanel>
 
     <main class="cf-app__canvas" :aria-label="t('canvas.label')">
       <SystemStopped v-if="blocking" :item="blocking" @run-dev="onStatusAction('runDev')" />
@@ -344,12 +377,16 @@ onBeforeUnmount(() => {
         :mode="mode"
         :selected-key="selected?.key ?? null"
         :label="selectedLabel"
+        :drop-indicator="drag.indicator.value"
         @tree="onTree"
         @select="onRuntimeSelect"
         @key="shortcut"
         @inspected="selection.onInspected"
         @text-commit="onTextCommit"
         @ready="selection.onReady"
+        @drag-over="drag.onDragOver"
+        @drop="drag.onDrop"
+        @drop-slot="drag.onDropSlot"
       />
       <p v-else class="cf-app__waiting">{{ t('canvas.waiting') }}</p>
     </main>
@@ -392,6 +429,10 @@ onBeforeUnmount(() => {
         />
       </template>
     </PropertiesPanel>
+
+    <div v-if="drag.ghost.value" class="cf-app__ghost" data-test="drag-ghost" aria-hidden="true" :style="{ left: `${drag.ghost.value.x + 12}px`, top: `${drag.ghost.value.y + 12}px` }">
+      {{ drag.ghost.value.label }}
+    </div>
 
     <StatusBar class="cf-app__status" :items="items" @action="onStatusAction" />
 
@@ -448,6 +489,17 @@ onBeforeUnmount(() => {
 
 .cf-app__status {
   grid-area: status;
+}
+
+.cf-app__ghost {
+  position: fixed;
+  z-index: 20;
+  padding: 2px 8px;
+  border-radius: var(--cf-radius);
+  background: var(--cf-accent);
+  color: var(--cf-on-accent);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .cf-app__waiting {
