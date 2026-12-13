@@ -38,7 +38,7 @@ type Notice = { kind: string; text: string; hint?: string; codeId?: string };
 const mainId = computed(() => primaryId(props.node));
 
 /** Why the engine refused a structure edit, by `detail` (reason `unsupported`). */
-const STRUCTURE_DETAILS = new Set(['ifChain', 'crossFile', 'container', 'self', 'directive', 'component', 'noScriptSetup', 'nameTaken']);
+const STRUCTURE_DETAILS = new Set(['ifChain', 'crossFile', 'container', 'self', 'directive', 'component', 'noScriptSetup', 'nameTaken', 'inUse']);
 
 /** The question about held ops: v-for and/or "changes the N uses". */
 const askText = computed(() => {

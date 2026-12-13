@@ -298,12 +298,14 @@ export function useSelectionInspect(opts: {
 
   function undo(): void {
     if (!edit.history.value.canUndo) return;
+    unusedImport.value = null;
     awaitingHistory = true;
     edit.undo();
   }
 
   function redo(): void {
     if (!edit.history.value.canRedo) return;
+    unusedImport.value = null;
     awaitingHistory = true;
     edit.redo();
   }

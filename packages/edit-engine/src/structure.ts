@@ -19,6 +19,9 @@ export function applyStructureOp(
   fileBase: string,
 ): EditResult {
   if (op.kind === 'removeImport') {
+    // The import of a component the template still uses must stay (it may have come back with an undo).
+    const ast = templateAst(source);
+    if (ast && usesComponent(ast, op.name)) return fail('unsupported', 'inUse');
     const text = removeImport(source, op.name);
     return text === null ? fail('notFound') : { ok: true, text };
   }

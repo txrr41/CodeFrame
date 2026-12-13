@@ -263,6 +263,7 @@ function shortcut(key: 'e' | 'Escape' | 'undo' | 'redo' | StructureKey): boolean
 /** Delete/Backspace, Ctrl/Cmd+D and Alt+Up/Down. */
 function structureKeyOf(e: KeyboardEvent): StructureKey | null {
   const mod = e.ctrlKey || e.metaKey;
+  if (e.repeat) return null;
   if ((e.key === 'Delete' || e.key === 'Backspace') && !mod && !e.altKey && !e.shiftKey) return 'delete';
   if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') return 'duplicate';
   if (e.altKey && !mod && !e.shiftKey && e.key === 'ArrowUp') return 'moveUp';

@@ -63,5 +63,8 @@ describe('removeImport', () => {
       text: '<script setup>\nimport Other from "./Other.vue";\n</script>\n' + T('  <Other />'),
     });
   });
+  it('refuses while the component is still used', () => {
+    expect(run(src, e(2, 3, 'x'), { kind: 'removeImport', id: 'x', name: 'Other' })).toEqual({ ok: false, reason: 'unsupported', detail: 'inUse' });
+  });
   it('reports notFound', () => expect(run(src, e(2, 3, 'x'), { kind: 'removeImport', id: 'x', name: 'Nope' })).toEqual({ ok: false, reason: 'notFound', detail: null }));
 });

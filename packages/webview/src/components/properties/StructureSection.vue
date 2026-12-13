@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import type { EditOp, NodeRef, SourceEntry, WrapLayout } from '@codeframe/core';
 import { t } from '../../i18n';
 import { structureShortcut } from '../../platform';
@@ -20,6 +20,20 @@ const id = computed(() => structuralId(props.node));
 const canUnwrap = computed(() => !!id.value && props.entries[id.value]?.kind === 'element');
 
 const wrapOpen = ref(false);
+const wrapButton = ref<HTMLButtonElement | null>(null);
+// The menu belongs to one selection.
+watch(
+  () => props.node.key,
+  () => (wrapOpen.value = false),
+);
+
+/** Escape closes the open menu and gives the focus back to the trigger; closed, it is left to the app. */
+function closeWrap(e: KeyboardEvent) {
+  if (!wrapOpen.value) return;
+  e.stopPropagation();
+  wrapOpen.value = false;
+  void nextTick(() => wrapButton.value?.focus());
+}
 const WRAPS: { layout: WrapLayout; key: 'structure.wrapRow' | 'structure.wrapColumn' | 'structure.wrapGrid' }[] = [
   { layout: 'flex-row', key: 'structure.wrapRow' },
   { layout: 'flex-column', key: 'structure.wrapColumn' },
@@ -77,27 +91,27 @@ function wrap(layout: WrapLayout) {
       <button
         type="button"
         class="cf-btn"
+        ref="wrapButton"
         data-test="structure-wrap"
-        aria-haspopup="menu"
+        aria-controls="cf-structure-wrap-menu"
         :aria-expanded="wrapOpen"
         :disabled="!id"
         :aria-label="t('structure.wrap')"
         :title="t('structure.wrap')"
         @click="wrapOpen = !wrapOpen"
-        @keydown.esc.stop="wrapOpen = false"
+        @keydown.esc="closeWrap"
       >
         {{ t('structure.wrap') }}
       </button>
-      <div v-if="wrapOpen" class="cf-structure__menu" role="menu" :aria-label="t('structure.wrap')">
+      <div v-if="wrapOpen" id="cf-structure-wrap-menu" class="cf-structure__menu">
         <button
           v-for="w in WRAPS"
           :key="w.layout"
           type="button"
-          role="menuitem"
           class="cf-btn"
           :data-test="`structure-wrap-${w.layout}`"
           @click="wrap(w.layout)"
-          @keydown.esc.stop="wrapOpen = false"
+          @keydown.esc="closeWrap"
         >
           {{ t(w.key) }}
         </button>

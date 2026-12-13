@@ -114,16 +114,17 @@ function setProp(id: string, name: string, value: string | number | boolean | nu
     <div class="cf-properties__header"><slot name="header" /></div>
 
     <EditNotice
-      v-if="!node && unusedImport"
+      v-if="!node && (unusedImport || failure)"
       :node="null"
       :entries="entries"
       :info="null"
       :components="[]"
-      :failure="null"
+      :failure="failure"
       :ask="null"
       :unused-import="unusedImport"
       @remove-import="emit('removeImport')"
       @dismiss-unused-import="emit('dismissUnusedImport')"
+      @dismiss="emit('dismissFailure')"
     />
 
     <template v-if="node">

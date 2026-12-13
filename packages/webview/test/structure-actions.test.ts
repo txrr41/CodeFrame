@@ -160,6 +160,56 @@ describe('structure actions', () => {
     expect(w.find('[data-test=notice-unused-import]').exists()).toBe(false);
   });
 
+  it('undo clears the unused-import notice', async () => {
+    const { w } = await select('bbn#0');
+    await w.get('[data-test=structure-delete]').trigger('click');
+    await reply(true, { unusedImport: 'BaseButton' });
+    ext({ type: 'history', state: { canUndo: true, canRedo: false, undoLabel: 'Delete', redoLabel: null } });
+    await flushPromises();
+    expect(w.find('[data-test=notice-unused-import]').exists()).toBe(true);
+    key({ key: 'z', ctrlKey: true });
+    await flushPromises();
+    expect(w.find('[data-test=notice-unused-import]').exists()).toBe(false);
+  });
+
+  it('a failed removeImport with nothing selected explains why', async () => {
+    const { w, fromRuntime } = await select('bbn#0');
+    await w.get('[data-test=structure-delete]').trigger('click');
+    await reply(true, { unusedImport: 'BaseButton' });
+    fromRuntime({ type: 'cf:tree', tree: [{ key: 'root000#0', ownId: 'root000', useIds: [], children: [leaf('pp#0', 'pp')] }] });
+    await flushPromises();
+    await w.get('[data-test=notice-remove-import]').trigger('click');
+    await flushPromises();
+    expect(ops().at(-1)).toMatchObject({ kind: 'removeImport' });
+    await reply(false, { reason: 'dirty', detail: null });
+    expect(w.get('[data-test=notice-failure]').text()).toContain('App.vue');
+  });
+
+  it('the wrap menu is a disclosure: pick Grid, Escape closes and focuses the trigger', async () => {
+    const { w } = await select('pp#0');
+    const trigger = w.get('[data-test=structure-wrap]');
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    await trigger.trigger('click');
+    expect(trigger.attributes('aria-expanded')).toBe('true');
+    expect(w.find('[role=menu]').exists()).toBe(false);
+    await w.get('[data-test=structure-wrap-grid]').trigger('click');
+    expect(ops()).toEqual([{ kind: 'wrap', id: 'pp', layout: 'grid' }]);
+    await trigger.trigger('click');
+    await w.get('[data-test=structure-wrap-grid]').trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger.element);
+  });
+
+  it('a repeated keydown sends nothing', async () => {
+    await select('pp#0');
+    key({ key: 'Delete', repeat: true });
+    key({ key: 'ArrowDown', altKey: true, repeat: true });
+    key({ key: 'd', ctrlKey: true, repeat: true });
+    await flushPromises();
+    expect(ops()).toEqual([]);
+  });
+
   it('Alt+ArrowDown moves after the next sibling', async () => {
     await select('pp#0');
     key({ key: 'ArrowDown', altKey: true });
