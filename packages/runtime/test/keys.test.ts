@@ -111,3 +111,16 @@ it('structure keys are ignored while typing and in navigate mode; Alt+E stays ig
   press('ArrowDown');
   expect(keys()).toEqual([]);
 });
+
+it('structure keys with Shift are not forwarded (Ctrl/Cmd+Shift+Z stays redo)', () => {
+  env.hello();
+  env.post({ type: 'cf:setMode', mode: 'edit' });
+  expect(press('Delete', { shiftKey: true }).defaultPrevented).toBe(false);
+  press('Backspace', { shiftKey: true });
+  expect(press('D', { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+  press('d', { metaKey: true, shiftKey: true });
+  press('ArrowUp', { altKey: true, shiftKey: true });
+  expect(keys()).toEqual([]);
+  press('Z', { ctrlKey: true, shiftKey: true });
+  expect(keys().map((k) => k.key)).toEqual(['redo']);
+});
