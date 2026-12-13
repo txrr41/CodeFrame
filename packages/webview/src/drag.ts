@@ -31,6 +31,8 @@ export function useDragController(opts: {
   let inflightAt: number | null = null;
   let waiting: { x: number; y: number } | null = null;
   let current: DragTarget | null = null;
+  /** The target the probe in flight was sent to. */
+  let probed: DragTarget | null = null;
 
   function find(key: string, nodes: TreeNode[] = opts.tree.value): TreeNode | null {
     for (const n of nodes) {
@@ -103,6 +105,7 @@ export function useDragController(opts: {
 
   function probeAt(target: DragTarget, x: number, y: number) {
     inflightAt = Date.now();
+    probed = target;
     target.probe(x, y, null);
   }
 
@@ -114,6 +117,9 @@ export function useDragController(opts: {
     if (target !== current) {
       current = target;
       waiting = null;
+      // An answer to a probe of the previous target is not an answer for this one.
+      inflightAt = null;
+      probed = null;
       set(s.source, null);
     }
     if (!target) return;
@@ -125,8 +131,12 @@ export function useDragController(opts: {
   /** The (latest) answer of a probe. */
   function onDropSlot(slot: DropSlot | null): void {
     const s = state.value;
+    const from = probed;
     inflightAt = null;
+    probed = null;
     if (!s || s.source.kind !== 'insert') return;
+    // The pointer left the target since the probe: the answer is old.
+    if (!current || from !== current) return;
     set(s.source, slot);
     if (waiting && current) {
       const w = waiting;
@@ -139,15 +149,18 @@ export function useDragController(opts: {
     state.value = null;
     ghost.value = null;
     inflightAt = null;
+    probed = null;
     waiting = null;
     current = null;
     window.removeEventListener('keydown', onKeydown, true);
   }
 
   /** The pointer was released: inserts at the slot when it is valid, else nothing. */
-  function end(): void {
+  function end(x: number, y: number): void {
     const s = state.value;
-    if (s?.source.kind === 'insert' && s.slot && s.valid) {
+    // Released outside the target the slot belongs to: cancel.
+    const inside = !!current && current.containsPoint(x, y);
+    if (inside && s?.source.kind === 'insert' && s.slot && s.valid) {
       const place = placeOf(s.source, s.slot);
       if (place) void opts.send({ kind: 'insert', id: place.refId, position: place.position, node: s.source.node });
     }

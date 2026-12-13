@@ -14,7 +14,7 @@ const emit = defineEmits<{
   insert: [node: InsertNode];
   dragStart: [node: InsertNode, label: string, x: number, y: number];
   dragMove: [x: number, y: number];
-  dragEnd: [];
+  dragEnd: [x: number, y: number];
 }>();
 
 /** The pointer moves this far before a press becomes a drag; less is a click. */
@@ -52,6 +52,13 @@ const groups = computed<{ id: string; title: string; items: Item[] }[]>(() => {
 let press: { x: number; y: number; id: number; item: Item; dragging: boolean } | null = null;
 /** A drag ends with a click on the item: it must not insert. */
 let swallowClick = false;
+let swallowTimer: ReturnType<typeof setTimeout> | undefined;
+const SWALLOW_MS = 300;
+
+function stopSwallow() {
+  swallowClick = false;
+  clearTimeout(swallowTimer);
+}
 
 function onDown(e: PointerEvent, item: Item) {
   if (e.button !== 0) return;
@@ -66,6 +73,7 @@ function onMove(e: PointerEvent) {
     if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < THRESHOLD) return;
     press.dragging = true;
     swallowClick = true;
+    clearTimeout(swallowTimer);
     emit('dragStart', press.item.node(), press.item.label, e.clientX, e.clientY);
   }
   emit('dragMove', e.clientX, e.clientY);
@@ -75,17 +83,22 @@ function onUp(e: PointerEvent) {
   const p = press;
   press = null;
   (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
-  if (p?.dragging) emit('dragEnd');
+  if (p?.dragging) {
+    // The click that follows the release (if any) comes right away; later ones are real.
+    swallowTimer = setTimeout(stopSwallow, SWALLOW_MS);
+    emit('dragEnd', e.clientX, e.clientY);
+  }
 }
 
 function onCancel() {
-  if (press?.dragging) emit('dragEnd');
+  if (press?.dragging) emit('dragEnd', -1, -1);
   press = null;
+  stopSwallow();
 }
 
 function onClick(item: Item) {
   if (swallowClick) {
-    swallowClick = false;
+    stopSwallow();
     return;
   }
   if (props.canInsert) emit('insert', item.node());

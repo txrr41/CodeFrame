@@ -138,6 +138,70 @@ describe('canvas drag', () => {
     await flushPromises();
     expect(ops()).toEqual([]);
   });
+
+  async function selectP(wrapper: VueWrapper) {
+    await wrapper.get('[role=tab][data-tab=layers]').trigger('click');
+    await wrapper.get('[role=treeitem][data-key="pp#0"]').trigger('click');
+    await wrapper.get('[role=tab][data-tab=components]').trigger('click');
+    return wrapper.get('[data-item="p"]');
+  }
+  const probesOf = (post: { mock: { calls: unknown[][] } }) => post.mock.calls.map((c) => c[0] as { type: string; probe: number }).filter((m) => m.type === 'cf:dropProbe');
+
+  it('ignores a late probe answer after the pointer left the canvas and does not insert outside', async () => {
+    const { w: wrapper, runtimePost, fromRuntime } = await setup();
+    const item = await selectP(wrapper);
+    ptr(item.element, 'pointerdown', 5, 5);
+    ptr(item.element, 'pointermove', 300, 200);
+    const [probe] = probesOf(runtimePost);
+    ptr(item.element, 'pointermove', 1500, 200);
+    fromRuntime({ type: 'cf:dropSlot', probe: probe!.probe, slot: { refKey: 'lili#0', position: 'before', line } });
+    await flushPromises();
+    expect(wrapper.find('[data-test=drop-indicator]').exists()).toBe(false);
+    ptr(item.element, 'pointerup', 1500, 200);
+    await flushPromises();
+    expect(ops()).toEqual([]);
+  });
+
+  it('does not start a palette drag in navigate mode, and E cancels one in edit mode', async () => {
+    const { w: wrapper, runtimePost } = await setup();
+    const item = await selectP(wrapper);
+    await wrapper.get('[data-test=mode-navigate]').trigger('click');
+    ptr(item.element, 'pointerdown', 5, 5);
+    ptr(item.element, 'pointermove', 300, 200);
+    ptr(item.element, 'pointerup', 300, 200);
+    await flushPromises();
+    expect(probesOf(runtimePost)).toHaveLength(0);
+    expect(wrapper.find('[data-test=drag-ghost]').exists()).toBe(false);
+    expect(ops()).toEqual([]);
+    await wrapper.get('[data-test=mode-edit]').trigger('click');
+    ptr(item.element, 'pointerdown', 5, 5);
+    ptr(item.element, 'pointermove', 300, 200);
+    await flushPromises();
+    expect(wrapper.find('[data-test=drag-ghost]').exists()).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('[data-test=drag-ghost]').exists()).toBe(false);
+  });
+
+  it('drops the indicator when the page reloads mid move', async () => {
+    const { w: wrapper, fromRuntime } = await setup();
+    fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
+    await flushPromises();
+    expect(wrapper.find('[data-test=drop-indicator]').exists()).toBe(true);
+    await wrapper.get('iframe').trigger('load');
+    expect(wrapper.find('[data-test=drop-indicator]').exists()).toBe(false);
+  });
+
+  it('inserts by click after a cancelled drag', async () => {
+    const { w: wrapper } = await setup();
+    const item = await selectP(wrapper);
+    ptr(item.element, 'pointerdown', 5, 5);
+    ptr(item.element, 'pointermove', 300, 200);
+    ptr(item.element, 'pointercancel', 300, 200);
+    await item.trigger('click');
+    await flushPromises();
+    expect(ops()).toHaveLength(1);
+  });
 });
 
 describe('CanvasView probes', () => {

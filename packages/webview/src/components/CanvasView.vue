@@ -32,6 +32,8 @@ const emit = defineEmits<{
   drop: [key: string, slot: DropSlot];
   /** The answer to the latest `probe`. */
   dropSlot: [slot: DropSlot | null];
+  /** The page reloaded: whatever was being dragged is gone. */
+  reset: [];
 }>();
 
 const container = ref<HTMLElement | null>(null);
@@ -108,6 +110,7 @@ function onLoad() {
   ready.value = false;
   rects.value = {};
   hoverKey.value = null;
+  emit('reset');
   send({ type: 'cf:hello', token: props.token });
 }
 

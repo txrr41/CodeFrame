@@ -63,6 +63,15 @@ const drag = useDragController({
 /** Where a click on a palette item inserts: relative to the selection, in edit mode. */
 const insertAt = computed(() => (editing.value ? insertPlacement(selected.value, entries.value) : null));
 
+/** Palette drags belong to edit mode; in navigate the app is left alone. */
+function onDragStart(node: InsertNode, label: string, x: number, y: number) {
+  if (editing.value) drag.begin(node, label, x, y);
+}
+watch(editing, () => drag.cancel());
+watch(canvas, (c) => {
+  if (!c) drag.cancel();
+});
+
 function insertNode(node: InsertNode) {
   const at = insertAt.value;
   if (at) void selection.send({ kind: 'insert', id: at.refId, position: at.position, node });
@@ -360,7 +369,7 @@ onBeforeUnmount(() => {
           :library="palette.library"
           :can-insert="!!insertAt"
           @insert="insertNode"
-          @drag-start="drag.begin"
+          @drag-start="onDragStart"
           @drag-move="drag.move"
           @drag-end="drag.end"
         />
@@ -387,6 +396,7 @@ onBeforeUnmount(() => {
         @drag-over="drag.onDragOver"
         @drop="drag.onDrop"
         @drop-slot="drag.onDropSlot"
+        @reset="drag.cancel()"
       />
       <p v-else class="cf-app__waiting">{{ t('canvas.waiting') }}</p>
     </main>
