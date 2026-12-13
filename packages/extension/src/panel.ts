@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import type { ExtToWebview, NodeInfo, RuntimeInfo, SourceEntry } from '@codeframe/core';
 import * as actions from './actions.js';
 import { EditService, type EditOutcome, type StepOutcome } from './edit-service.js';
-import { buildCsp, createStyleContext, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml } from './helpers.js';
+import { buildCsp, createStyleContext, debounce, frameOrigins, malformedEditRequestId, normalizeLocale, parseWebviewMessage, renderWebviewHtml } from './helpers.js';
 import { buildPalette } from './palette.js';
 import { snippetReply } from './snippet.js';
 import { SourceIndex } from './source-index.js';
@@ -171,7 +171,15 @@ export class CodeframePanel {
 
   private async onMessage(raw: unknown): Promise<void> {
     const msg = parseWebviewMessage(raw);
-    if (!msg) return;
+    if (!msg) {
+      // A malformed edit still gets its answer, so the panel never waits forever for an `editResult`.
+      const requestId = malformedEditRequestId(raw);
+      if (requestId !== null) {
+        this.post({ type: 'editResult', requestId, ok: false, reason: 'unsupported', detail: null });
+        this.post({ type: 'history', state: this.edits.historyState() });
+      }
+      return;
+    }
     const { root } = this.deps;
     switch (msg.type) {
       case 'ready':
@@ -246,14 +254,14 @@ export class CodeframePanel {
 
   /** The palette is re-sent (debounced) when a `.vue` file is created, deleted or renamed. */
   private watchVueFiles(): vscode.Disposable[] {
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.vue', false, true, false);
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.deps.root), '**/*.vue'), false, true, false);
     const resend = debounce(() => void this.sendPalette(), MAP_DEBOUNCE_MS);
     return [watcher, watcher.onDidCreate(() => resend.call()), watcher.onDidDelete(() => resend.call()), { dispose: () => resend.cancel() }];
   }
 
   private async sendPalette(): Promise<void> {
     try {
-      const uris = await vscode.workspace.findFiles('**/*.vue', '**/{node_modules,dist,.codeframe}/**', 500);
+      const uris = await vscode.workspace.findFiles(new vscode.RelativePattern(vscode.Uri.file(this.deps.root), '**/*.vue'), '**/{node_modules,dist,.codeframe}/**', 500);
       const pkg = this.deps.readSync(`${this.deps.root.replace(/[\\/]+$/, '')}/package.json`);
       this.post({ type: 'palette', ...buildPalette(this.deps.root, uris.map((u) => u.fsPath), pkg) });
     } catch {

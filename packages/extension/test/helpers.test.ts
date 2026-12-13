@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StatusItem } from '@codeframe/core';
-import { buildCsp, debounce, frameOrigins, normalizeLocale, parseWebviewMessage, renderWebviewHtml, resolveInside, shallowestDir, worstLevel } from '../src/helpers.js';
+import { buildCsp, debounce, frameOrigins, malformedEditRequestId, normalizeLocale, parseWebviewMessage, renderWebviewHtml, resolveInside, shallowestDir, worstLevel } from '../src/helpers.js';
 
 const at = (level: StatusItem['level']): StatusItem => ({ id: 'git', level, labelKey: 'l', detailKey: 'd' });
 
@@ -135,8 +135,14 @@ describe('parseWebviewMessage insert', () => {
   const msg = (op: Record<string, unknown>) => parseWebviewMessage({ type: 'edit', requestId: 1, op: { kind: 'insert', id: 'x', position: 'inside', ...op } });
   it('accepts element and component nodes', () => {
     expect(msg({ node: { type: 'element', tag: 'div', text: null } })).not.toBeNull();
-    expect(msg({ node: { type: 'component', name: 'My-Card', file: 'src/My.vue' } })).not.toBeNull();
+    expect(msg({ node: { type: 'component', name: 'MyCard', file: 'src/My.vue' } })).not.toBeNull();
     expect(msg({ node: { type: 'component', name: 'VBtn', file: null } })).not.toBeNull();
+    expect(msg({ node: { type: 'component', name: 'v-btn', file: null } })).not.toBeNull();
+  });
+  it('a project component needs a JS identifier as name (it becomes an import)', () => {
+    expect(msg({ node: { type: 'component', name: 'My-Card', file: 'src/My-Card.vue' } })).toBeNull();
+    expect(msg({ node: { type: 'component', name: 'my-card', file: 'src/my-card.vue' } })).toBeNull();
+    expect(msg({ node: { type: 'component', name: '_Base', file: 'src/_Base.vue' } })).not.toBeNull();
   });
   it('rejects bad position, tag and file', () => {
     expect(msg({ position: 'middle', node: { type: 'element', tag: 'div', text: null } })).toBeNull();
@@ -164,5 +170,21 @@ describe('insert node.file safety', () => {
   it('accepts a relative path and null', () => {
     expect(withFile('src/components/BaseButton.vue')).not.toBeNull();
     expect(withFile(null)).not.toBeNull();
+  });
+});
+
+describe('malformedEditRequestId', () => {
+  it('is the requestId of an edit whose op fails validation, so it still gets an answer', () => {
+    const bad = { type: 'edit', requestId: 7, op: { kind: 'insert', id: 'x', position: 'inside', node: { type: 'component', name: 'My-Card', file: 'src/My-Card.vue' } } };
+    expect(parseWebviewMessage(bad)).toBeNull();
+    expect(malformedEditRequestId(bad)).toBe(7);
+    expect(malformedEditRequestId({ type: 'edit', requestId: 3, op: null })).toBe(3);
+  });
+  it('is null for a valid edit, a non-numeric requestId or another message', () => {
+    expect(malformedEditRequestId({ type: 'edit', requestId: 1, op: { kind: 'delete', id: 'x' } })).toBeNull();
+    expect(malformedEditRequestId({ type: 'edit', requestId: 'a', op: null })).toBeNull();
+    expect(malformedEditRequestId({ type: 'edit', requestId: Infinity, op: null })).toBeNull();
+    expect(malformedEditRequestId({ type: 'describe', requestId: 1 })).toBeNull();
+    expect(malformedEditRequestId(null)).toBeNull();
   });
 });

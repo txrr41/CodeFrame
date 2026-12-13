@@ -114,7 +114,7 @@ const isPlacement = (v: unknown): v is Placement => isStr(v) && PLACEMENTS.has(v
 const isIdentifier = (v: unknown): v is string => isStr(v) && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(v);
 
 /** Relative `/`-separated path of safe segments ending in `.vue`; it ends up inside an `import '...'`. */
-function isSafeVuePath(v: unknown): v is string {
+export function isSafeVuePath(v: unknown): v is string {
   if (!isStr(v) || !v.endsWith('.vue')) return false;
   return v.split('/').every((seg) => /^[A-Za-z0-9_@.-]+$/.test(seg) && seg !== '.' && seg !== '..');
 }
@@ -128,9 +128,12 @@ function parseInsertNode(raw: unknown): InsertNode | null {
     return text === null || isStr(text) ? { type: 'element', tag: n.tag as InsertTag, text } : null;
   }
   if (n.type === 'component') {
-    if (!isStr(n.name) || !/^[A-Za-z][A-Za-z0-9-]*$/.test(n.name)) return null;
+    if (!isStr(n.name)) return null;
     const file = n.file ?? null;
-    return file === null || isSafeVuePath(file) ? { type: 'component', name: n.name, file } : null;
+    // A project component becomes `import Name from '...'`, so its name must be a JS identifier;
+    // a library tag (no file, no import) may be kebab-case, like `v-btn`.
+    if (file === null) return /^[A-Za-z][A-Za-z0-9-]*$/.test(n.name) ? { type: 'component', name: n.name, file } : null;
+    return isIdentifier(n.name) && isSafeVuePath(file) ? { type: 'component', name: n.name, file } : null;
   }
   return null;
 }
@@ -205,6 +208,17 @@ export function parseWebviewMessage(raw: unknown): WebviewToExt | null {
     default:
       return null;
   }
+}
+
+/**
+ * The `requestId` of an `edit` message whose op fails validation (null for anything else): the panel
+ * still answers it with `editResult` (`unsupported`), so the webview never waits forever.
+ */
+export function malformedEditRequestId(raw: unknown): number | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const m = raw as Record<string, unknown>;
+  if (m.type !== 'edit' || !isNum(m.requestId)) return null;
+  return parseEditOp(m.op) ? null : m.requestId;
 }
 
 /**
