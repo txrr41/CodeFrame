@@ -75,10 +75,9 @@ describe('relativeSpecifier', () => {
 });
 
 describe('structure refusals', () => {
-  it('refuses inserting inside an unclosed container with detail container', () => {
+  it('treats an unclosed container as unparsable (the parser rejects it before the container guard)', () => {
     const r = applyEdit('<template>\n  <div>\n</template>\n', e(2, 3, 'div'), { kind: 'insert', id: 'x', position: 'inside', node: { type: 'element', tag: 'p', text: null } }, ctx, 'App');
-    expect(r).toMatchObject({ ok: false });
-    if (!r.ok) expect(r.detail === 'container' || r.reason === 'notFound').toBe(true);
+    expect(r).toEqual({ ok: false, reason: 'notFound', detail: null });
   });
   it('refuses an insert next to a node that cannot be placed in its chain', () => {
     const src = '<template>\n  <p v-if="a">x</p>\n  <p v-else>y</p>\n</template>\n';
