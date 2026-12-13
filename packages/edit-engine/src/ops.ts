@@ -14,15 +14,15 @@ const CLASS_RE = /^[^\s"<>`]+$/;
 
 export const fail = (reason: EditFailure, detail: string | null = null): EditResult => ({ ok: false, reason, detail });
 
-function escapeText(text: string): string {
+export function escapeText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\{\{/g, "{{ '{{' }}");
 }
 
 const escapeAttr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
-type Tag = { nameEnd: number; openEnd: number; selfClosing: boolean; closeStart: number | null };
+export type Tag = { nameEnd: number; openEnd: number; selfClosing: boolean; closeStart: number | null };
 
-function tagInfo(loc: Located): Tag {
+export function tagInfo(loc: Located): Tag {
   const { node, source } = loc;
   const start = node.loc.start.offset;
   const props = node.props ?? [];

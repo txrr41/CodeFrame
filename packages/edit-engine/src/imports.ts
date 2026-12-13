@@ -2,7 +2,7 @@ import { parse } from '@vue/compiler-sfc';
 import type { AstNode } from './locate.js';
 
 const ELEMENT = 1;
-const pascal = (s: string) => s.replace(/(^|-)(\w)/g, (_, __, c: string) => c.toUpperCase());
+export const pascal = (s: string) => s.replace(/(^|-)(\w)/g, (_, __, c: string) => c.toUpperCase());
 
 /** True when some element of the template uses the component `name` (PascalCase or kebab-case). */
 export function usesComponent(templateAst: AstNode, name: string): boolean {
@@ -17,7 +17,7 @@ export function hasImport(source: string, name: string): boolean {
   return findImport(source, name) !== null;
 }
 
-function findImport(source: string, name: string): { start: number; end: number } | null {
+function findImport(source: string, name: string): { start: number; end: number; path: string } | null {
   let block;
   try {
     block = parse(source).descriptor.scriptSetup;
@@ -27,13 +27,61 @@ function findImport(source: string, name: string): { start: number; end: number 
   if (!block) return null;
   const from = block.loc.start.offset;
   const body = source.slice(from, block.loc.end.offset);
-  const re = new RegExp(`^[ \\t]*import[ \\t]+${name.replace(/[$]/g, '\\$')}[ \\t]+from[ \\t]*['"][^'"\\n]+['"][ \\t]*;?[ \\t]*(?:\\r?\\n|$)`, 'm');
+  const re = new RegExp(`^[ \\t]*import[ \\t]+${name.replace(/[$]/g, '\\$')}[ \\t]+from[ \\t]*['"]([^'"\\n]+)['"][ \\t]*;?[ \\t]*(?:\\r?\\n|$)`, 'm');
   const m = re.exec(body);
-  return m ? { start: from + m.index, end: from + m.index + m[0].length } : null;
+  return m ? { start: from + m.index, end: from + m.index + m[0].length, path: m[1] } : null;
 }
 
 /** Removes the line `import <name> from '...'` of `<script setup>`; null when there is none. */
 export function removeImport(source: string, name: string): string | null {
   const r = findImport(source, name);
   return r ? source.slice(0, r.start) + source.slice(r.end) : null;
+}
+
+/** `./components/B.vue` for the file `to` seen from the file `from` (both relative to the same root). */
+export function relativeSpecifier(from: string, to: string): string {
+  const a = from.split('/').slice(0, -1);
+  const b = to.split('/');
+  let i = 0;
+  while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+  const up = a.length - i;
+  return (up === 0 ? './' : '../'.repeat(up)) + b.slice(i).join('/');
+}
+
+export type TextEdit = { from: number; to: number; text: string };
+
+const IMPORT_RE = /^[ \t]*import\s+(?:type\s+)?(?:[^'";]*?\sfrom\s*)?['"][^'"\n]+['"][ \t]*;?[ \t]*(?:\r?\n|$)/gm;
+
+/**
+ * The edit that makes `<script setup>` import `name` from `specifier`: null when it already does,
+ * `'nameTaken'` when the name comes from another path, `'noScriptSetup'` when only a plain `<script>` exists.
+ */
+export function addImport(source: string, name: string, specifier: string, eol: string): TextEdit | null | 'nameTaken' | 'noScriptSetup' {
+  let descriptor;
+  try {
+    descriptor = parse(source).descriptor;
+  } catch {
+    return 'noScriptSetup';
+  }
+  const line = `import ${name} from '${specifier}'`;
+  const block = descriptor.scriptSetup;
+  if (!block) {
+    if (descriptor.script) return 'noScriptSetup';
+    const at = source.search(/<template\b/);
+    if (at < 0) return 'noScriptSetup';
+    return { from: at, to: at, text: `<script setup>${eol}${line}${eol}</script>${eol}${eol}` };
+  }
+  const found = findImport(source, name);
+  if (found) return found.path === specifier ? null : 'nameTaken';
+  const from = block.loc.start.offset;
+  const body = source.slice(from, block.loc.end.offset);
+  let last: RegExpExecArray | null = null;
+  for (const m of body.matchAll(IMPORT_RE)) last = m;
+  if (last) {
+    const at = from + last.index + last[0].length;
+    const indent = /^[ \t]*/.exec(last[0])![0];
+    return { from: at, to: at, text: (/\n$/.test(last[0]) ? '' : eol) + indent + line + eol };
+  }
+  const lead = /^[ \t]*\r?\n/.exec(body);
+  return lead ? { from: from + lead[0].length, to: from + lead[0].length, text: line + eol } : { from, to: from, text: eol + line + eol };
 }

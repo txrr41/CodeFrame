@@ -17,7 +17,7 @@ export function templateAst(source: string): AstNode | null {
   }
 }
 
-/** The parent of `node` (the template root when it is a top-level element) and the node's siblings. */
+/** The parent of `node` (the template root when it is a top-level element), or null when it is not found. */
 export function parentOf(source: string, node: AstNode): AstNode | null {
   const walk = (n: AstNode): AstNode | null => {
     for (const c of n.children ?? []) {
@@ -65,7 +65,7 @@ export function reindent(text: string, from: string, to: string): string {
     .join('\n');
 }
 
-const hasDirective = (n: AstNode, ...names: string[]) => (n.props ?? []).some((p) => p.type === DIRECTIVE && names.includes(p.name ?? ''));
+export const hasDirective = (n: AstNode, ...names: string[]) => (n.props ?? []).some((p) => p.type === DIRECTIVE && names.includes(p.name ?? ''));
 
 /** True when the node belongs to a `v-if` / `v-else-if` / `v-else` chain. */
 export function ifChainProblem(loc: Located): boolean {
@@ -75,10 +75,17 @@ export function ifChainProblem(loc: Located): boolean {
   const parent = parentOf(source, node);
   const kids = parent?.children ?? [];
   const i = kids.findIndex((c) => c.loc.start.offset === node.loc.start.offset);
+  if (i === -1) return true;
+  const next = nextSignificant(kids, i);
+  return next !== null && next.type === ELEMENT && hasDirective(next, 'else', 'else-if');
+}
+
+/** The first sibling after `kids[i]` that is not a comment or blank text. */
+export function nextSignificant(kids: AstNode[], i: number): AstNode | null {
   for (let j = i + 1; j < kids.length; j++) {
     const c = kids[j];
     if (c.type === COMMENT || (c.type === TEXT && String(c.content ?? '').trim() === '')) continue;
-    return c.type === ELEMENT && hasDirective(c, 'else', 'else-if');
+    return c;
   }
-  return false;
+  return null;
 }
