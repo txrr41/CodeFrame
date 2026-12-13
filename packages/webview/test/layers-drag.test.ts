@@ -24,7 +24,7 @@ const entries = [entry('root000', 'main', 2), entry('h1', 'h1', 3), entry('pp', 
 
 const ext = (msg: unknown) => window.dispatchEvent(new MessageEvent('message', { data: msg, origin: window.location.origin }));
 const ops = () => posted.filter((m) => (m as { type: string }).type === 'edit').map((m) => (m as { op: unknown }).op);
-function ptr(el: Element, type: string, clientX: number, clientY: number) {
+function ptr(el: Element | Window, type: string, clientX: number, clientY: number) {
   const e = new MouseEvent(type, { clientX, clientY, button: 0, bubbles: true });
   Object.defineProperty(e, 'pointerId', { value: 1 });
   el.dispatchEvent(e);
@@ -155,6 +155,60 @@ describe('layers drag', () => {
     expect(ops()).toEqual([]);
   });
 
+  it('a row that is a component root takes no drop inside: the middle goes after its use', async () => {
+    const wrapper = await setup();
+    const frame = wrapper.get('iframe').element as HTMLIFrameElement;
+    const bb: TreeNode = { key: 'bbn#0', ownId: 'bbroot', useIds: ['bb'], children: [] };
+    ext({ type: 'map', entries: [...entries, { ...entry('bb', 'BaseButton', 6), kind: 'component' }, { ...entry('bbroot', 'button', 2), file: 'src/components/BaseButton.vue' }] });
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'cf:tree', tree: [{ ...tree[0]!, children: [...tree[0]!.children, bb] }] }, origin: 'http://localhost:5173', source: frame.contentWindow }));
+    await flushPromises();
+    await wrapper.get('[role=tab][data-tab=components]').trigger('click');
+    const item = wrapper.get('[data-test=palette-item][data-item="section"]').element;
+    ptr(item, 'pointerdown', 5, 5);
+    ptr(item, 'pointermove', 5, 30);
+    const y = over(wrapper, 'bbn#0', 11);
+    ptr(item, 'pointermove', 6, y);
+    await flushPromises();
+    expect(row(wrapper, 'bbn#0').attributes('data-drop')).toBe('after');
+    ptr(item, 'pointerup', 6, y);
+    await flushPromises();
+    expect(ops()).toEqual([{ kind: 'insert', id: 'bb', position: 'after', node: { type: 'element', tag: 'section', text: null } }]);
+  });
+
+  it('a lost pointer capture does not stop the drag: a pointerup on the window still ends it', async () => {
+    const wrapper = await setup();
+    await wrapper.get('[role=tab][data-tab=components]').trigger('click');
+    const item = wrapper.get('[data-test=palette-item][data-item="section"]').element;
+    ptr(item, 'pointerdown', 5, 5);
+    ptr(item, 'pointermove', 5, 30);
+    item.dispatchEvent(new MouseEvent('lostpointercapture', { bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('[data-test=drag-ghost]').exists()).toBe(true);
+    const y = over(wrapper, 'root000#0', 10);
+    ptr(window, 'pointermove', 6, y);
+    ptr(window, 'pointerup', 6, y);
+    await flushPromises();
+    expect(ops()).toEqual([{ kind: 'insert', id: 'root000', position: 'inside', node: { type: 'element', tag: 'section', text: null } }]);
+    expect(wrapper.find('[data-test=drag-ghost]').exists()).toBe(false);
+  });
+
+  it('a pointercancel on the window cancels the drag', async () => {
+    const wrapper = await setup();
+    const src = row(wrapper, 'h1#0').element;
+    ptr(src, 'pointerdown', 5, 5);
+    ptr(src, 'pointermove', 5, 30);
+    const y = over(wrapper, 'pp#0', 19);
+    ptr(window, 'pointermove', 6, y);
+    await flushPromises();
+    expect(row(wrapper, 'pp#0').attributes('data-drop')).toBe('after');
+    ptr(window, 'pointercancel', 6, y);
+    await flushPromises();
+    expect(wrapper.find('[data-drop]').exists()).toBe(false);
+    ptr(window, 'pointerup', 6, y);
+    await flushPromises();
+    expect(ops()).toEqual([]);
+  });
+
   describe('spring-loaded tab', () => {
     afterEach(() => vi.useRealTimers());
 
@@ -179,6 +233,31 @@ describe('layers drag', () => {
       ptr(item, 'pointerup', 6, y);
       await flushPromises();
       expect(ops()).toEqual([{ kind: 'insert', id: 'root000', position: 'inside', node: { type: 'element', tag: 'section', text: null } }]);
+    });
+
+    it('after the switch hides the palette item, a pointerup on the window over a row inserts', async () => {
+      const wrapper = await setup();
+      await wrapper.get('[role=tab][data-tab=components]').trigger('click');
+      vi.useFakeTimers();
+      const item = wrapper.get('[data-test=palette-item][data-item="section"]').element;
+      const tab = wrapper.get('[role=tab][data-tab=layers]').element;
+      ptr(item, 'pointerdown', 5, 5);
+      ptr(item, 'pointermove', 5, 30);
+      document.elementFromPoint = () => tab;
+      ptr(item, 'pointermove', 6, 31);
+      vi.advanceTimersByTime(400);
+      await flushPromises();
+      expect(tab.getAttribute('aria-selected')).toBe('true');
+      // The hidden item lost the capture: the events now reach the window only.
+      item.dispatchEvent(new MouseEvent('lostpointercapture', { bubbles: true }));
+      const y = over(wrapper, 'root000#0', 10);
+      ptr(window, 'pointermove', 6, y);
+      await flushPromises();
+      expect(row(wrapper, 'root000#0').attributes('data-drop')).toBe('inside');
+      ptr(window, 'pointerup', 6, y);
+      await flushPromises();
+      expect(ops()).toEqual([{ kind: 'insert', id: 'root000', position: 'inside', node: { type: 'element', tag: 'section', text: null } }]);
+      expect(wrapper.find('[data-test=drag-ghost]').exists()).toBe(false);
     });
 
     it('does not switch when the pointer leaves before 400 ms', async () => {

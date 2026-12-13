@@ -15,6 +15,8 @@ export type DragTarget = {
 };
 
 const NO_LINE: Rect = { x: 0, y: 0, width: 0, height: 0 };
+/** Thickness of an insertion line, as the runtime draws it. */
+const LINE = 2;
 
 /** A probe that never answers must not block the next ones for long. */
 const PROBE_STALE_MS = 300;
@@ -86,6 +88,16 @@ export function useDragController(opts: {
     return placementFor(ref, slot.position, file, opts.entries.value);
   }
 
+  /**
+   * Nothing goes inside the root of a component (as with a click): such a slot becomes `after` its use, drawn as a
+   * line under the box.
+   */
+  function atInstance(slot: DropSlot): DropSlot {
+    if (slot.position !== 'inside' || !find(slot.refKey)?.useIds.length) return slot;
+    const l = slot.line;
+    return { ...slot, position: 'after', line: { x: l.x, y: l.y + l.height - LINE, width: l.width, height: LINE } };
+  }
+
   function set(source: DragSource, slot: DropSlot | null, onRows = false) {
     state.value = { source, slot, valid: !!slot && placeOf(source, slot) !== null, ...(onRows ? { onRows } : {}) };
   }
@@ -109,11 +121,12 @@ export function useDragController(opts: {
       if (state.value?.source.kind === 'move') state.value = null;
       return;
     }
-    set({ kind: 'move', node: toRef(node) }, slot);
+    set({ kind: 'move', node: toRef(node) }, atInstance(slot));
   }
 
-  function onDrop(key: string, slot: DropSlot): void {
+  function onDrop(key: string, dropped: DropSlot): void {
     const node = find(key);
+    const slot = atInstance(dropped);
     state.value = null;
     if (!node) return;
     const source: DragSource = { kind: 'move', node: toRef(node) };
@@ -131,12 +144,33 @@ export function useDragController(opts: {
     cancel();
   }
 
+  // Once a drag has started the window follows the pointer (capture phase), so ending it never depends on the
+  // element that started it: the spring-loaded tab hides the palette item, and a hidden element may lose the capture.
+  let tracking = false;
+  const onWindowMove = (e: PointerEvent) => step(e.clientX, e.clientY);
+  const onWindowUp = (e: PointerEvent) => finish(e.clientX, e.clientY);
+  const onWindowCancel = () => reset();
+  function listen() {
+    tracking = true;
+    window.addEventListener('pointermove', onWindowMove, true);
+    window.addEventListener('pointerup', onWindowUp, true);
+    window.addEventListener('pointercancel', onWindowCancel, true);
+  }
+  function unlisten() {
+    tracking = false;
+    window.removeEventListener('pointermove', onWindowMove, true);
+    window.removeEventListener('pointerup', onWindowUp, true);
+    window.removeEventListener('pointercancel', onWindowCancel, true);
+  }
+
   function start(source: DragSource, label: string, x: number, y: number): void {
     reset();
     pointerDriven = true;
     state.value = { source, slot: null, valid: false };
     ghost.value = { x, y, label };
     window.addEventListener('keydown', onKeydown, true);
+    listen();
+    step(x, y);
   }
 
   function begin(node: InsertNode, label: string, x: number, y: number): void {
@@ -155,7 +189,12 @@ export function useDragController(opts: {
     target.probe(x, y, null);
   }
 
+  /** The pointer moved, as the panels report it: the window listeners already follow it while a drag is on. */
   function move(x: number, y: number): void {
+    if (!tracking) step(x, y);
+  }
+
+  function step(x: number, y: number): void {
     const s = state.value;
     if (!s || !pointerDriven) return;
     if (ghost.value) ghost.value = { ...ghost.value, x, y };
@@ -190,7 +229,7 @@ export function useDragController(opts: {
     if (!s || !pointerDriven || s.source.kind !== 'insert') return;
     // The pointer left the target since the probe: the answer is old.
     if (!current || from !== current) return;
-    set(s.source, slot);
+    set(s.source, slot && atInstance(slot));
     if (waiting && current) {
       const w = waiting;
       waiting = null;
@@ -208,10 +247,21 @@ export function useDragController(opts: {
     pointerDriven = false;
     clearSpring();
     window.removeEventListener('keydown', onKeydown, true);
+    unlisten();
+  }
+
+  /** The pointer was released, as the panels report it: the window listeners already end a drag that is on. */
+  function end(x: number, y: number): void {
+    if (!tracking) finish(x, y);
+  }
+
+  /** The element that started the drag lost the pointer capture: only a fallback, the window listeners end the drag. */
+  function lost(): void {
+    if (!tracking && pointerDriven) reset();
   }
 
   /** The pointer was released: inserts at the slot when it is valid, else nothing. */
-  function end(x: number, y: number): void {
+  function finish(x: number, y: number): void {
     const s = state.value;
     // Released outside the target the slot belongs to: cancel.
     const inside = !!current && current.containsPoint(x, y);
@@ -233,5 +283,5 @@ export function useDragController(opts: {
 
   onBeforeUnmount(reset);
 
-  return { state, indicator, ghost, spring, rowDrop, onDragOver, onDrop, begin, beginMove, move, onDropSlot, end, cancel };
+  return { state, indicator, ghost, spring, rowDrop, onDragOver, onDrop, begin, beginMove, move, onDropSlot, end, lost, cancel };
 }

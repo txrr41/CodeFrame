@@ -15,6 +15,8 @@ const emit = defineEmits<{
   dragStart: [node: InsertNode, label: string, x: number, y: number];
   dragMove: [x: number, y: number];
   dragEnd: [x: number, y: number];
+  /** The item lost the pointer capture mid-drag (the drag itself follows the window). */
+  dragLost: [];
 }>();
 
 /** The pointer moves this far before a press becomes a drag; less is a click. */
@@ -90,6 +92,15 @@ function onUp(e: PointerEvent) {
   }
 }
 
+/** The capture is gone (e.g. the item was hidden): forget the press; the window listeners end the drag. */
+function onLost() {
+  const p = press;
+  press = null;
+  if (p?.dragging) {
+    swallowTimer = setTimeout(stopSwallow, SWALLOW_MS);
+    emit('dragLost');
+  }
+}
 function onCancel() {
   if (press?.dragging) emit('dragEnd', -1, -1);
   press = null;
@@ -124,6 +135,7 @@ function onClick(item: Item) {
           @pointermove="onMove"
           @pointerup="onUp"
           @pointercancel="onCancel"
+          @lostpointercapture="onLost"
           @click="onClick(item)"
         >
           {{ item.label }}

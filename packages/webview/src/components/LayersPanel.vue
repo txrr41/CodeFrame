@@ -44,6 +44,8 @@ const emit = defineEmits<{
   dragStart: [key: string, label: string, x: number, y: number];
   dragMove: [x: number, y: number];
   dragEnd: [x: number, y: number];
+  /** The item lost the pointer capture mid-drag (the drag itself follows the window). */
+  dragLost: [];
 }>();
 
 /** The row under a point, or null. */
@@ -72,7 +74,9 @@ defineExpose({
     const node = el?.dataset.key ? nodeOf(el.dataset.key) : null;
     if (!el || !node) return null;
     const box = el.getBoundingClientRect();
-    return { refKey: node.key, position: rowDropPosition(y - box.top, box.height, !!containerId(node, props.entries)) };
+    // The root of a component acts on its use (as with a click): nothing goes inside it.
+    const canContain = !node.useIds.length && !!containerId(node, props.entries);
+    return { refKey: node.key, position: rowDropPosition(y - box.top, box.height, canContain) };
   },
 });
 
@@ -109,6 +113,15 @@ function onUp(e: PointerEvent) {
   if (p?.dragging) {
     swallowTimer = setTimeout(stopSwallow, SWALLOW_MS);
     emit('dragEnd', e.clientX, e.clientY);
+  }
+}
+/** The capture is gone (e.g. the item was hidden): forget the press; the window listeners end the drag. */
+function onLost() {
+  const p = press;
+  press = null;
+  if (p?.dragging) {
+    swallowTimer = setTimeout(stopSwallow, SWALLOW_MS);
+    emit('dragLost');
   }
 }
 function onCancel() {
@@ -182,6 +195,7 @@ watch(
         @pointermove="onMove"
         @pointerup="onUp"
         @pointercancel="onCancel"
+        @lostpointercapture="onLost"
         @click="onClick(row.key)"
       >
         <svg class="cf-icon cf-layers__icon" viewBox="0 0 24 24" aria-hidden="true">

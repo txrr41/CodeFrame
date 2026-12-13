@@ -18,8 +18,12 @@ export function containerId(node: Ref, entries: Record<string, SourceEntry>): st
   return node.ownId && entries[node.ownId]?.kind === 'element' ? node.ownId : undefined;
 }
 
-/** Where `position` of `ref` is, or null: no id, or the reference is in another file than `sourceFile`. */
+/**
+ * Where `position` of `ref` is, or null: no id, or the reference is in another file than `sourceFile`.
+ * Nothing goes inside the root of a component (as with a click): it goes after the use instead.
+ */
 export function placementFor(ref: Ref, position: Placement, sourceFile: string | null, entries: Record<string, SourceEntry>): Place | null {
+  if (position === 'inside' && ref.useIds.length) position = 'after';
   const refId = position === 'inside' ? containerId(ref, entries) : structuralId(ref);
   if (!refId) return null;
   if (sourceFile !== null && entries[refId]?.file !== sourceFile) return null;

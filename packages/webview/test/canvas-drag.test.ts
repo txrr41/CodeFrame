@@ -11,7 +11,7 @@ import { posted } from './vscode-stub';
 const leaf = (key: string, ownId: string | undefined, useIds: string[] = []): TreeNode =>
   ownId === undefined ? { key, useIds, children: [] } : { key, ownId, useIds, children: [] };
 const tree: TreeNode[] = [
-  { key: 'root000#0', ownId: 'root000', useIds: [], children: [leaf('pp#0', 'pp'), leaf('bbn#0', 'bbroot', ['bb']), leaf('lili#0', 'lili')] },
+  { key: 'root000#0', ownId: 'root000', useIds: [], children: [leaf('pp#0', 'pp'), { ...leaf('bbn#0', 'bbroot', ['bb']), children: [leaf('bbin#0', 'bbin')] }, leaf('lili#0', 'lili')] },
 ];
 const entry = (id: string, tag: string, line: number, over: Partial<SourceEntry> = {}): SourceEntry => ({
   id, file: 'src/App.vue', line, column: 3, tag, kind: 'element', inFor: false, inIf: false, inSlot: false, ...over,
@@ -21,6 +21,7 @@ const entries = [
   entry('pp', 'p', 3),
   entry('bb', 'BaseButton', 4, { kind: 'component' }),
   entry('bbroot', 'button', 2, { file: 'src/components/BaseButton.vue' }),
+  entry('bbin', 'span', 3, { file: 'src/components/BaseButton.vue' }),
   entry('lili', 'li', 5),
 ];
 const line = { x: 10, y: 20, width: 100, height: 2 };
@@ -81,7 +82,7 @@ describe('canvas drag', () => {
 
   it('shows an invalid indicator with a label when the slot is in another file, and drops nothing', async () => {
     const { w: wrapper, fromRuntime } = await setup();
-    const slot = { refKey: 'bbn#0', position: 'inside', line };
+    const slot = { refKey: 'bbin#0', position: 'before', line };
     fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot });
     await flushPromises();
     const ind = wrapper.get('[data-test=drop-indicator]');
@@ -90,6 +91,20 @@ describe('canvas drag', () => {
     fromRuntime({ type: 'cf:drop', key: 'pp#0', slot });
     await flushPromises();
     expect(ops()).toEqual([]);
+  });
+
+  it('a drop inside a component root lands after its use, like the click path', async () => {
+    const { w: wrapper, fromRuntime } = await setup();
+    const box = { x: 10, y: 20, width: 100, height: 40 };
+    const slot = { refKey: 'bbn#0', position: 'inside', line: box };
+    fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot });
+    await flushPromises();
+    const ind = wrapper.get('[data-test=drop-indicator]');
+    expect(ind.attributes('data-valid')).toBe('true');
+    expect(ind.classes()).not.toContain('is-inside');
+    fromRuntime({ type: 'cf:drop', key: 'pp#0', slot });
+    await flushPromises();
+    expect(ops()).toEqual([{ kind: 'move', id: 'pp', refId: 'bb', position: 'after' }]);
   });
 
   it('ignores malformed slots from the runtime', async () => {

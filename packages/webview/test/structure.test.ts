@@ -48,7 +48,7 @@ describe('structure', () => {
 
   it('rejects a placement in another file', () => {
     expect(placementFor(ref('k', 'other'), 'after', 'src/App.vue', entries)).toBeNull();
-    expect(placementFor(ref('k', undefined, ['bb']), 'inside', null, entries)).toBeNull();
+    expect(placementFor(ref('k', undefined, ['bb']), 'inside', null, entries)).toEqual({ refId: 'bb', position: 'after' });
   });
 
   it('siblingMove skips siblings of the same v-for and of other files', () => {
@@ -72,5 +72,12 @@ describe('structure', () => {
   it('fileUsages counts the uses of a component file', () => {
     expect(fileUsages('src/components/BaseButton.vue', entries)).toBe(2);
     expect(fileUsages('src/App.vue', entries)).toBe(0);
+  });
+
+  it('placementFor never puts anything inside a component root: it goes after the use', () => {
+    const root = ref('bbn', 'bbroot', ['bb']);
+    expect(placementFor(root, 'inside', null, entries)).toEqual({ refId: 'bb', position: 'after' });
+    expect(placementFor(root, 'inside', 'src/App.vue', entries)).toEqual({ refId: 'bb', position: 'after' });
+    expect(placementFor(root, 'inside', 'src/components/BaseButton.vue', entries)).toBeNull();
   });
 });

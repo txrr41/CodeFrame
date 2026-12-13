@@ -379,6 +379,7 @@ onBeforeUnmount(() => {
           @drag-start="onLayerDragStart"
           @drag-move="drag.move"
           @drag-end="drag.end"
+          @drag-lost="drag.lost"
         />
       </template>
       <template #components>
@@ -390,6 +391,7 @@ onBeforeUnmount(() => {
           @drag-start="onDragStart"
           @drag-move="drag.move"
           @drag-end="drag.end"
+          @drag-lost="drag.lost"
         />
       </template>
     </LeftPanel>
