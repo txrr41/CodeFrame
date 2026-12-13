@@ -14,11 +14,13 @@ const props = defineProps<{
   selectedKey: string | null;
   label: string;
 }>();
+type CanvasKey = 'Escape' | 'e' | 'undo' | 'redo' | 'delete' | 'duplicate' | 'moveUp' | 'moveDown';
+const CANVAS_KEYS = new Set<unknown>(['Escape', 'e', 'undo', 'redo', 'delete', 'duplicate', 'moveUp', 'moveDown']);
 const emit = defineEmits<{
   tree: [tree: TreeNode[]];
   select: [node: NodeRef | null];
   hover: [node: NodeRef | null];
-  key: [key: 'Escape' | 'e' | 'undo' | 'redo'];
+  key: [key: CanvasKey];
   /** A runtime finished its handshake (first load or a reload): the parent re-applies its state. */
   ready: [];
   inspected: [key: string, data: InspectData];
@@ -115,7 +117,7 @@ function onMessage(e: MessageEvent) {
       break;
     case 'cf:key':
       // Shortcuts pressed while the focus is inside the app.
-      if (msg.key === 'Escape' || msg.key === 'e' || msg.key === 'undo' || msg.key === 'redo') emit('key', msg.key);
+      if (CANVAS_KEYS.has(msg.key)) emit('key', msg.key as CanvasKey);
       break;
     case 'cf:inspected':
       if (typeof msg.key === 'string' && isInspectData(msg.data)) emit('inspected', msg.key, msg.data);

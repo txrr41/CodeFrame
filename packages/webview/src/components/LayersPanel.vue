@@ -42,6 +42,8 @@ const list = ref<HTMLElement | null>(null);
 const focusKey = computed(() => (rows.value.some((r) => r.key === props.selectedKey) ? props.selectedKey : rows.value[0]?.key ?? null));
 
 function onKey(e: KeyboardEvent) {
+  // Alt+arrows move the element in the code (App); they do not move the selection.
+  if (e.altKey) return;
   const all = rows.value;
   if (!all.length) return;
   const i = all.findIndex((r) => r.key === props.selectedKey);

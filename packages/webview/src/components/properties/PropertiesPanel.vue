@@ -3,7 +3,7 @@ import { computed, provide, ref, watch } from 'vue';
 import type { EditOp, InspectData, NodeInfo, NodeRef, PseudoState, SourceEntry, StyleProp } from '@codeframe/core';
 import { scopeTargets } from '@codeframe/edit-engine/scope';
 import { t } from '../../i18n';
-import type { EditFailureInfo, OverriddenInfo, PendingAsk } from '../../selection-inspect';
+import type { EditFailureInfo, OverriddenInfo, PendingAsk, UnusedImport } from '../../selection-inspect';
 import AppearanceSection from './AppearanceSection.vue';
 import ClassesSection from './ClassesSection.vue';
 import EditNotice from './EditNotice.vue';
@@ -11,6 +11,7 @@ import { INSPECT_REVISION } from './fields/draft';
 import LayoutSection from './LayoutSection.vue';
 import PropsSection from './PropsSection.vue';
 import ScopeBar from './ScopeBar.vue';
+import StructureSection from './StructureSection.vue';
 import SizeSection from './SizeSection.vue';
 import SpacingSection from './SpacingSection.vue';
 import StatesSection from './StatesSection.vue';
@@ -30,6 +31,11 @@ const props = defineProps<{
   overridden?: OverriddenInfo | null;
   /** What held ops wait for (v-for item, component with more than one use); null when none. */
   ask: PendingAsk | null;
+  /** An import the last structure edit left unused (shown even without a selection). */
+  unusedImport?: UnusedImport | null;
+  /** A sibling in the same file to move next to, up / down. */
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
 }>();
 const state = defineModel<PseudoState | null>('state', { required: true });
 const emit = defineEmits<{
@@ -38,6 +44,9 @@ const emit = defineEmits<{
   cancelPending: [];
   dismissFailure: [];
   dismissOverridden: [];
+  removeImport: [];
+  dismissUnusedImport: [];
+  move: [dir: 'up' | 'down'];
   openCode: [id: string];
 }>();
 
@@ -104,6 +113,19 @@ function setProp(id: string, name: string, value: string | number | boolean | nu
   <aside class="cf-panel cf-properties" data-test="properties" :aria-label="t('properties.label')">
     <div class="cf-properties__header"><slot name="header" /></div>
 
+    <EditNotice
+      v-if="!node && unusedImport"
+      :node="null"
+      :entries="entries"
+      :info="null"
+      :components="[]"
+      :failure="null"
+      :ask="null"
+      :unused-import="unusedImport"
+      @remove-import="emit('removeImport')"
+      @dismiss-unused-import="emit('dismissUnusedImport')"
+    />
+
     <template v-if="node">
       <EditNotice
         :node="node"
@@ -114,6 +136,9 @@ function setProp(id: string, name: string, value: string | number | boolean | nu
         :failure="failure"
         :overridden="overridden ?? null"
         :ask="ask"
+        :unused-import="unusedImport ?? null"
+        @remove-import="emit('removeImport')"
+        @dismiss-unused-import="emit('dismissUnusedImport')"
         @confirm="emit('confirmPending')"
         @cancel="emit('cancelPending')"
         @dismiss="emit('dismissFailure')"
@@ -125,9 +150,10 @@ function setProp(id: string, name: string, value: string | number | boolean | nu
       <p v-else-if="!data" class="cf-panel__empty" role="status">{{ t('properties.loading') }}</p>
       <div v-else class="cf-properties__sections">
         <ScopeBar v-model="chosen" :targets="targets" />
+        <StructureSection :node="node" :entries="entries" :can-move-up="canMoveUp ?? false" :can-move-down="canMoveDown ?? false" @edit="emit('edit', $event)" @move="emit('move', $event)" />
         <StatesSection v-model="state" />
         <PropsSection :components="data.components" @prop="setProp" />
-        <LayoutSection :styles="data.styles" @style="setStyle" />
+        <LayoutSection :styles="data.styles" :parent-display="data.parent?.display ?? null" @style="setStyle" />
         <SpacingSection :styles="data.styles" @style="setStyle" />
         <SizeSection :styles="data.styles" @style="setStyle" />
         <AppearanceSection :styles="data.styles" @style="setStyle" />

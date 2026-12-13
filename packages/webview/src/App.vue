@@ -6,6 +6,7 @@ import { useEdit } from './edit';
 import { primaryId } from './ids';
 import { setLocale, t } from './i18n';
 import { useSelectionInspect } from './selection-inspect';
+import { siblingMove, structuralId } from './structure';
 import CanvasView from './components/CanvasView.vue';
 import CodePeek from './components/CodePeek.vue';
 import InspectorPanel from './components/InspectorPanel.vue';
@@ -34,8 +35,21 @@ const inspector = ref<InstanceType<typeof InspectorPanel> | null>(null);
 const canvas = ref<InstanceType<typeof CanvasView> | null>(null);
 
 const editing = computed(() => mode.value === 'edit');
-const selection = useSelectionInspect({ selected, editing, canvas, edit, entries });
-const { inspected, nodeInfo, infos, overridden, pseudoState, ask, failure } = selection;
+/** The result of a structure edit, to select when the tree brings it (it may take a reload). */
+const pendingSelect = ref<{ id: string; until: number } | null>(null);
+const SELECT_WAIT_MS = 5000;
+const selection = useSelectionInspect({
+  selected,
+  editing,
+  canvas,
+  edit,
+  entries,
+  onSelectId: (id) => {
+    pendingSelect.value = { id, until: Date.now() + SELECT_WAIT_MS };
+    selectPending();
+  },
+});
+const { inspected, nodeInfo, infos, overridden, pseudoState, ask, failure, unusedImport } = selection;
 /** Id picked in the scope bar for the selected node; null is the default target. */
 const scopeChoice = ref<string | null>(null);
 
@@ -100,13 +114,63 @@ function onRuntimeSelect(node: NodeRef | null) {
   selected.value = node;
 }
 
+/** Selects the node of a structure edit's result once the tree has it; gives up after a while. */
+function selectPending(): void {
+  const p = pendingSelect.value;
+  if (!p) return;
+  if (Date.now() > p.until) {
+    pendingSelect.value = null;
+    return;
+  }
+  const hit = findBy((n) => n.ownId === p.id || n.useIds.includes(p.id));
+  if (!hit) return;
+  pendingSelect.value = null;
+  selectKey(hit.key);
+}
+
+function findBy(match: (n: TreeNode) => boolean, nodes: TreeNode[] = tree.value): TreeNode | null {
+  for (const n of nodes) {
+    if (match(n)) return n;
+    const hit = findBy(match, n.children);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function onTree(next: TreeNode[]) {
   tree.value = next;
   bridge.post({ type: 'treeChanged' });
+  selectPending();
   // Keep the selection if its key still exists.
   if (selected.value && !findNode(selected.value.key)) selected.value = null;
   // The page changed (HMR after an edit, undo, navigation): the values shown may be stale.
   else selection.inspect();
+}
+
+/** The siblings of the selected node (the tree roots when it has no parent). */
+const siblings = computed(() => {
+  const key = selected.value?.key;
+  const parent = key ? parents.value.get(key) : null;
+  return parent ? (findNode(parent)?.children ?? []) : tree.value;
+});
+const moves = computed(() => ({
+  up: selected.value ? siblingMove(siblings.value, selected.value, 'up', entries.value) : null,
+  down: selected.value ? siblingMove(siblings.value, selected.value, 'down', entries.value) : null,
+}));
+
+type StructureKey = 'delete' | 'duplicate' | 'moveUp' | 'moveDown';
+
+/** Delete, duplicate and move of the selected node; false when there is nothing to do. */
+function structureAction(key: StructureKey): boolean {
+  const id = selected.value ? structuralId(selected.value) : undefined;
+  if (!id) return false;
+  if (key === 'delete' || key === 'duplicate') void selection.send({ kind: key, id });
+  else {
+    const to = key === 'moveUp' ? moves.value.up : moves.value.down;
+    if (!to) return false;
+    void selection.send({ kind: 'move', id, ...to });
+  }
+  return true;
 }
 
 // A snippet reply that never comes must not leave the button busy after the selection changes.
@@ -176,7 +240,7 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /** E toggles the mode; Esc (edit mode) selects the parent; undo/redo go to the extension. True when the key was handled. */
-function shortcut(key: 'e' | 'Escape' | 'undo' | 'redo'): boolean {
+function shortcut(key: 'e' | 'Escape' | 'undo' | 'redo' | StructureKey): boolean {
   // Undo and redo work even while the code preview is open; E and Esc belong to the preview then.
   if (key === 'undo' || key === 'redo') {
     if (key === 'undo') selection.undo();
@@ -184,6 +248,7 @@ function shortcut(key: 'e' | 'Escape' | 'undo' | 'redo'): boolean {
     return true;
   }
   if (snippet.value) return false;
+  if (key === 'delete' || key === 'duplicate' || key === 'moveUp' || key === 'moveDown') return editing.value && structureAction(key);
   if (key === 'e') {
     mode.value = editing.value ? 'navigate' : 'edit';
     return true;
@@ -195,10 +260,25 @@ function shortcut(key: 'e' | 'Escape' | 'undo' | 'redo'): boolean {
   return false;
 }
 
+/** Delete/Backspace, Ctrl/Cmd+D and Alt+Up/Down. */
+function structureKeyOf(e: KeyboardEvent): StructureKey | null {
+  const mod = e.ctrlKey || e.metaKey;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !mod && !e.altKey && !e.shiftKey) return 'delete';
+  if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') return 'duplicate';
+  if (e.altKey && !mod && !e.shiftKey && e.key === 'ArrowUp') return 'moveUp';
+  if (e.altKey && !mod && !e.shiftKey && e.key === 'ArrowDown') return 'moveDown';
+  return null;
+}
+
 function onKeydown(e: KeyboardEvent) {
   if (e.defaultPrevented || isTyping(e.target)) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') {
     if (shortcut(e.shiftKey ? 'redo' : 'undo')) e.preventDefault();
+    return;
+  }
+  const structure = structureKeyOf(e);
+  if (structure) {
+    if (shortcut(structure)) e.preventDefault();
     return;
   }
   const isE = (e.key === 'e' || e.key === 'E') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey;
@@ -285,6 +365,9 @@ onBeforeUnmount(() => {
       :overridden="overridden"
       :failure="failure"
       :ask="ask"
+      :unused-import="unusedImport"
+      :can-move-up="!!moves.up"
+      :can-move-down="!!moves.down"
       :state="pseudoState"
       @update:state="selection.setState"
       @edit="selection.send"
@@ -292,6 +375,9 @@ onBeforeUnmount(() => {
       @cancel-pending="selection.cancelPending"
       @dismiss-failure="selection.dismissFailure"
       @dismiss-overridden="selection.dismissOverridden"
+      @remove-import="selection.removeUnusedImport"
+      @dismiss-unused-import="selection.dismissUnusedImport"
+      @move="structureAction($event === 'up' ? 'moveUp' : 'moveDown')"
       @open-code="openCode"
     >
       <template #header>

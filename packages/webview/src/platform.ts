@@ -12,3 +12,12 @@ export function shortcutText(action: 'undo' | 'redo'): string {
   if (isMac()) return action === 'undo' ? '⌘Z' : '⇧⌘Z';
   return action === 'undo' ? 'Ctrl+Z' : 'Ctrl+Shift+Z';
 }
+
+/** Shortcuts of the structure actions as the platform writes them. */
+export function structureShortcut(action: 'delete' | 'duplicate' | 'moveUp' | 'moveDown'): string {
+  const mac = isMac();
+  if (action === 'delete') return 'Delete';
+  if (action === 'duplicate') return mac ? '⌘D' : 'Ctrl+D';
+  const arrow = action === 'moveUp' ? '↑' : '↓';
+  return mac ? `⌥${arrow}` : `Alt+${arrow}`;
+}

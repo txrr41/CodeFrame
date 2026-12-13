@@ -7,7 +7,7 @@ import SelectField from './fields/SelectField.vue';
 import TextField from './fields/TextField.vue';
 import PropertySection from './PropertySection.vue';
 
-const props = defineProps<{ styles: InspectData['styles'] }>();
+const props = defineProps<{ styles: InspectData['styles']; /** Computed display of the parent; grid placement fields show for a grid parent. */ parentDisplay?: string | null }>();
 const emit = defineEmits<{ style: [property: StyleProp, value: string | null] }>();
 
 const DISPLAY = ['block', 'flex', 'grid', 'inline', 'inline-block', 'inline-flex', 'inline-grid', 'contents', 'none'];
@@ -18,6 +18,7 @@ const ALIGN = ['normal', 'stretch', 'flex-start', 'center', 'flex-end', 'baselin
 
 const isFlex = computed(() => /(^|-)flex$/.test(props.styles.display));
 const isGrid = computed(() => /(^|-)grid$/.test(props.styles.display));
+const inGrid = computed(() => /^(inline-)?grid$/.test(props.parentDisplay ?? ''));
 </script>
 
 <template>
@@ -26,6 +27,17 @@ const isGrid = computed(() => /(^|-)grid$/.test(props.styles.display));
       <span class="cf-row__label">{{ t('style.display') }}</span>
       <SelectField data-test="style-display" :model-value="styles.display" :label="t('style.display')" :options="DISPLAY" @commit="emit('style', 'display', $event)" />
     </label>
+
+    <template v-if="inGrid">
+      <label class="cf-row">
+        <span class="cf-row__label">{{ t('style.grid-column') }}</span>
+        <TextField data-test="style-grid-column" mono :model-value="styles['grid-column']" :label="t('style.grid-column')" @commit="emit('style', 'grid-column', $event || null)" />
+      </label>
+      <label class="cf-row">
+        <span class="cf-row__label">{{ t('style.grid-row') }}</span>
+        <TextField data-test="style-grid-row" mono :model-value="styles['grid-row']" :label="t('style.grid-row')" @commit="emit('style', 'grid-row', $event || null)" />
+      </label>
+    </template>
 
     <template v-if="isFlex">
       <label class="cf-row">

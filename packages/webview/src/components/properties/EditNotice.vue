@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import type { EditOp, InspectData, NodeInfo, NodeRef, SourceEntry } from '@codeframe/core';
-import { t } from '../../i18n';
+import { t, type MessageKey } from '../../i18n';
 import { primaryId } from '../../ids';
-import type { EditFailureInfo, OverriddenInfo, PendingAsk } from '../../selection-inspect';
+import type { EditFailureInfo, OverriddenInfo, PendingAsk, UnusedImport } from '../../selection-inspect';
 
 const props = defineProps<{
-  node: NodeRef;
+  /** Null when nothing is selected: only the unused-import notice shows then. */
+  node: NodeRef | null;
   entries: Record<string, SourceEntry>;
   /** `describe` reply for the node's primary id. */
   info: NodeInfo | null;
@@ -18,12 +19,16 @@ const props = defineProps<{
   overridden?: OverriddenInfo | null;
   /** What held ops wait for; null when nothing is held. */
   ask: PendingAsk | null;
+  /** An import the last structure edit left unused. */
+  unusedImport?: UnusedImport | null;
 }>();
 const emit = defineEmits<{
   confirm: [];
   cancel: [];
   dismiss: [];
   dismissOverridden: [];
+  removeImport: [];
+  dismissUnusedImport: [];
   edit: [op: EditOp];
   openCode: [id: string];
 }>();
@@ -31,6 +36,9 @@ const emit = defineEmits<{
 type Notice = { kind: string; text: string; hint?: string; codeId?: string };
 
 const mainId = computed(() => primaryId(props.node));
+
+/** Why the engine refused a structure edit, by `detail` (reason `unsupported`). */
+const STRUCTURE_DETAILS = new Set(['ifChain', 'crossFile', 'container', 'self', 'directive', 'component', 'noScriptSetup', 'nameTaken']);
 
 /** The question about held ops: v-for and/or "changes the N uses". */
 const askText = computed(() => {
@@ -53,7 +61,7 @@ watch(
 );
 
 /** The component this node is the use of (its root), when the runtime reported it. */
-const useComponent = computed(() => props.components.find((c) => c.id === props.node.useIds[0]) ?? null);
+const useComponent = computed(() => props.components.find((c) => c.id === props.node?.useIds[0]) ?? null);
 
 /** The expression a dynamic text comes from: from the failed setText, else from `describe`. */
 const textFailure = computed(() => {
@@ -86,8 +94,9 @@ const pascal = (tag: string) => tag.replace(/(^|-)([a-zA-Z0-9])/g, (_, __, c: st
 
 /** A component use whose own template is not in the map: it comes from a library. */
 const library = computed(() => {
-  if (props.node.ownId) return null;
-  const use = props.node.useIds[0] ? props.entries[props.node.useIds[0]] : undefined;
+  const node = props.node;
+  if (!node || node.ownId) return null;
+  const use = node.useIds[0] ? props.entries[node.useIds[0]] : undefined;
   if (!use || use.kind !== 'component') return null;
   const name = pascal(use.tag);
   const local = Object.values(props.entries).some((e) => (e.file.split('/').pop() ?? '') === `${name}.vue`);
@@ -125,6 +134,7 @@ const failureNotice = computed<Notice | null>(() => {
   if (!f || f === textFailure.value) return null;
   const file = props.entries[f.op.id]?.file ?? '';
   if (f.reason === 'unsupported' && f.detail === 'nochange') return { kind: 'failure', text: t('fail.nochange') };
+  if (f.reason === 'unsupported' && f.detail && STRUCTURE_DETAILS.has(f.detail)) return { kind: 'failure', text: t(`fail.detail.${f.detail}` as MessageKey), codeId: codeId(f.op.id) };
   if (f.reason === 'unsupported' && f.detail === 'elements') return { kind: 'failure', text: t('fail.elements'), codeId: codeId(f.op.id) };
   if (f.reason === 'notFound' && f.op.kind === 'removeClass') return { kind: 'failure', text: t('fail.classNotOwned', { name: f.op.className }) };
   switch (f.reason) {
@@ -147,7 +157,7 @@ function editSource() {
 </script>
 
 <template>
-  <div class="cf-notices" :class="{ 'cf-notices--filled': ask || notices.length || failureNotice || overridden }" data-test="notices">
+  <div class="cf-notices" :class="{ 'cf-notices--filled': ask || notices.length || failureNotice || overridden || unusedImport }" data-test="notices">
     <!-- Polite live region present before the question, so screen readers announce it. -->
     <div aria-live="polite" class="cf-notices__live" data-test="notices-live">
       <div v-if="ask" class="cf-notice cf-notice--warn" role="status" data-test="notice-pending">
@@ -178,6 +188,14 @@ function editSource() {
           {{ t('notice.openCode') }}
         </button>
         <button type="button" class="cf-btn" data-test="notice-overridden-dismiss" @click="emit('dismissOverridden')">{{ t('notice.dismiss') }}</button>
+      </div>
+    </div>
+
+    <div v-if="unusedImport" class="cf-notice" role="status" data-test="notice-unused-import">
+      <p class="cf-notice__text">{{ t('notice.unusedImport', { name: unusedImport.name, file: unusedImport.file.split('/').pop() ?? unusedImport.file }) }}</p>
+      <div class="cf-notice__actions">
+        <button type="button" class="cf-btn cf-btn--primary" data-test="notice-remove-import" @click="emit('removeImport')">{{ t('notice.removeImport') }}</button>
+        <button type="button" class="cf-btn" data-test="notice-unused-dismiss" @click="emit('dismissUnusedImport')">{{ t('notice.unusedDismiss') }}</button>
       </div>
     </div>
 

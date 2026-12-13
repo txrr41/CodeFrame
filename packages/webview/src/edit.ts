@@ -2,7 +2,7 @@ import { getCurrentScope, onScopeDispose, readonly, ref, type Ref } from 'vue';
 import type { EditFailure, EditOp, HistoryState } from '@codeframe/core';
 import { useBridge } from './bridge';
 
-export type EditResult = { ok: boolean; reason?: EditFailure; detail?: string | null };
+export type EditResult = { ok: boolean; reason?: EditFailure; detail?: string | null; selectId?: string; unusedImport?: string };
 
 const EMPTY_HISTORY: HistoryState = { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
 
@@ -21,7 +21,11 @@ export function useEdit() {
       const resolve = pending.get(m.requestId);
       if (!resolve) return;
       pending.delete(m.requestId);
-      resolve(m.ok ? { ok: true } : { ok: false, reason: m.reason, detail: m.detail });
+      resolve(
+        m.ok
+          ? { ok: true, ...(m.selectId !== undefined && { selectId: m.selectId }), ...(m.unusedImport !== undefined && { unusedImport: m.unusedImport }) }
+          : { ok: false, reason: m.reason, detail: m.detail },
+      );
     }),
     bridge.on('history', (m) => {
       history.value = m.state;

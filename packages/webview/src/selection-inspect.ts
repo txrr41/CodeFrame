@@ -1,11 +1,12 @@
 import { computed, getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { scopeTargets } from '@codeframe/edit-engine/scope';
-import type { EditFailure, EditOp, HostToRuntime, InspectData, NodeInfo, NodeRef, PseudoState, SourceEntry, StyleProp } from '@codeframe/core';
+import { STRUCTURE_KINDS, type EditFailure, type EditOp, type HostToRuntime, type InspectData, type NodeInfo, type NodeRef, type PseudoState, type SourceEntry, type StyleProp } from '@codeframe/core';
 import { useBridge } from './bridge';
 import { componentName, confirmedComponents, confirmedForItems } from './confirmations';
 import type { useEdit } from './edit';
 import { primaryId } from './ids';
 import { OVERRIDE_CHECK, styleMismatch } from './style-check';
+import { fileUsages } from './structure';
 
 type Canvas = { post(msg: HostToRuntime): void };
 
@@ -17,6 +18,9 @@ export type PendingAsk = { forItem: boolean; scope: { file: string; name: string
 
 /** A style edit that was saved but whose value does not show: another rule wins (spec 7.6 "Estilo herdado"). */
 export type OverriddenInfo = { id: string; property: StyleProp; value: string; actual: string };
+
+/** An import left without use by a structure edit: offered for removal. */
+export type UnusedImport = { file: string; name: string };
 
 /** An op waiting for a confirmation; `textKey` is the canvas element whose typed text it carries. */
 type Held = { op: EditOp; textKey?: string };
@@ -41,6 +45,8 @@ export function useSelectionInspect(opts: {
   canvas: Ref<Canvas | null>;
   edit: ReturnType<typeof useEdit>;
   entries: Ref<Record<string, SourceEntry>>;
+  /** A structure edit made a new element: its id, to select once the tree brings it. */
+  onSelectId?: (id: string) => void;
 }) {
   const { selected, editing, canvas, edit, entries } = opts;
   const bridge = useBridge();
@@ -67,6 +73,8 @@ export function useSelectionInspect(opts: {
   const ask = ref<PendingAsk | null>(null);
   /** Last failed edit on the selected node. */
   const failure = ref<EditFailureInfo | null>(null);
+  /** An import no longer used after the last structure edit; cleared by the next edit or by dismissing. */
+  const unusedImport = ref<UnusedImport | null>(null);
   /** An undo/redo was sent: the next `history` means the files changed. */
   let awaitingHistory = false;
 
@@ -167,6 +175,7 @@ export function useSelectionInspect(opts: {
   /** What `op` must be confirmed for, or null when it can go now. */
   function needs(op: EditOp): PendingAsk | null {
     const forItem = inFor(op.id) && !confirmedForItems.has(op.id);
+    if ((STRUCTURE_KINDS as readonly string[]).includes(op.kind)) return structureNeeds(op, forItem);
     const target = selected.value ? scopeTargets(selected.value, entries.value).find((t) => t.id === op.id) : undefined;
     const scope =
       target && target.usages > 1 && !confirmedComponents.has(target.file)
@@ -175,11 +184,26 @@ export function useSelectionInspect(opts: {
     return forItem || scope ? { forItem, scope } : null;
   }
 
+  /** A structure op reaches every use of the component file it edits: ask once per file, like the scope bar. */
+  function structureNeeds(op: EditOp, forItem: boolean): PendingAsk | null {
+    const file = entries.value[op.id]?.file;
+    const count = file ? fileUsages(file, entries.value) : 0;
+    const scope = file && count > 1 && !confirmedComponents.has(file) ? { file, name: componentName(file), count } : null;
+    return forItem || scope ? { forItem, scope } : null;
+  }
+
   async function apply(h: Held): Promise<void> {
     const key = selected.value?.key;
     failure.value = null;
+    unusedImport.value = null;
     stopCheck();
+    // Read before sending: the map may drop the element once the edit lands.
+    const opFile = entries.value[h.op.id]?.file;
     const r = await edit.send(h.op);
+    if (r.ok && r.selectId) opts.onSelectId?.(r.selectId);
+    if (r.ok && r.unusedImport) {
+      if (opFile) unusedImport.value = { file: opFile, name: r.unusedImport };
+    }
     if (!r.ok) revertText(h.textKey);
     if (selected.value?.key === key) {
       failure.value = r.ok ? null : { op: h.op, reason: r.reason ?? 'writeFailed', detail: r.detail ?? null };
@@ -256,6 +280,18 @@ export function useSelectionInspect(opts: {
     if (key === selected.value?.key) failure.value = { op: { kind: 'setText', id: id ?? '', text }, reason: 'unsupported', detail: null };
   }
 
+  /** Removes the import the last structure edit left unused; any entry of that file will do for the engine. */
+  async function removeUnusedImport(): Promise<void> {
+    const u = unusedImport.value;
+    if (!u) return;
+    const id = Object.values(entries.value).find((e) => e.file === u.file)?.id;
+    if (!id) {
+      unusedImport.value = null;
+      return;
+    }
+    await apply({ op: { kind: 'removeImport', id, name: u.name } });
+  }
+
   function dismissFailure(): void {
     failure.value = null;
   }
@@ -298,6 +334,7 @@ export function useSelectionInspect(opts: {
     pending,
     ask,
     failure,
+    unusedImport,
     inspect,
     onInspected,
     onReady,
@@ -309,6 +346,8 @@ export function useSelectionInspect(opts: {
     commitText,
     revertText,
     dismissFailure,
+    dismissUnusedImport: () => (unusedImport.value = null),
+    removeUnusedImport,
     dismissOverridden: stopCheck,
     undo,
     redo,
