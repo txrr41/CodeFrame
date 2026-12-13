@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STYLE_PROPS, type InspectData, type SourceEntry, type TreeNode } from '@codeframe/core';
 import App from '../src/App.vue';
 import { resetConfirmations } from '../src/confirmations';
-import { t } from '../src/i18n';
+import { messages, t } from '../src/i18n';
 import { posted } from './vscode-stub';
 
 const leaf = (key: string, ownId: string | undefined, useIds: string[] = []): TreeNode =>
@@ -223,6 +223,14 @@ describe('structure actions', () => {
     await reply(false, { reason: 'unsupported', detail: 'ifChain' });
     expect(w.get('[data-test=notice-failure]').text()).toContain(t('fail.detail.ifChain'));
     expect(t('fail.detail.ifChain')).toBe('This would split a v-if / v-else chain.');
+  });
+
+  it('explains an empty unwrap failure, in en and pt-BR', async () => {
+    const { w } = await select('pp#0');
+    await w.get('[data-test=structure-duplicate]').trigger('click');
+    await reply(false, { reason: 'unsupported', detail: 'empty' });
+    expect(w.get('[data-test=notice-failure]').text()).toContain('There is nothing inside to keep.');
+    expect(messages['pt-BR']['fail.detail.empty']).toBe('Não há nada dentro para manter.');
   });
 
   it('a grid parent shows Column and sends grid-column', async () => {

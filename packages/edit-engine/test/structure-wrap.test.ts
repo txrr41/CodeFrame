@@ -72,4 +72,26 @@ describe('unwrap', () => {
     expect(unwrap(T('  <div v-if="a">\n    <p/>\n  </div>'), e(2, 3, 'div'))).toEqual({ ok: false, reason: 'unsupported', detail: 'directive' });
     expect(unwrap(T('  <BaseButton>\n    <p/>\n  </BaseButton>'), e(2, 3, 'BaseButton', 'component'))).toEqual({ ok: false, reason: 'unsupported', detail: 'component' });
   });
+  it('refuses any behaviour it would drop (directives and attributes other than class/style)', () => {
+    const refused = { ok: false, reason: 'unsupported', detail: 'directive' };
+    for (const attrs of ['v-html="raw" @click="go"', '@click="go" class="box"', 'v-text="t"', 'v-model="m"', 'ref="r"', ':key="k"', 'id="main"', 'aria-label="x"', 'v-bind="attrs"', ':[name]="v"'])
+      expect(unwrap(T(`  <div ${attrs}>\n    <p/>\n  </div>`), e(2, 3, 'div')), attrs).toEqual(refused);
+  });
+  it('allows class, style and their bindings', () => {
+    const r = unwrap(T('  <main>\n    <div class="a" style="color: red" :class="c" :style="s" v-bind:class="d">\n      <p>x</p>\n    </div>\n  </main>'), e(3, 5, 'div'));
+    expect(r).toMatchObject({ ok: true, text: T('  <main>\n    <p>x</p>\n  </main>') });
+  });
+  it('refuses an element with nothing inside', () => {
+    const empty = { ok: false, reason: 'unsupported', detail: 'empty' };
+    expect(unwrap(T('  <div class="a"></div>'), e(2, 3, 'div'))).toEqual(empty);
+    expect(unwrap(T('  <div>\n  </div>'), e(2, 3, 'div'))).toEqual(empty);
+  });
+  it('does not leave a whitespace-only line on the inline path', () => {
+    const r = unwrap(T('  <main>\n    <div><p>a</p>\n    </div>\n  </main>'), e(3, 5, 'div'));
+    expect(r).toMatchObject({ ok: true, text: T('  <main>\n    <p>a</p>\n  </main>') });
+    expect(sel(r, 3)).toBe('<p>');
+    const r2 = unwrap(T('  <main>\r\n    <div>\r\n      <p>a</p></div>\r\n  </main>', '\r\n'), e(3, 5, 'div'));
+    expect(r2).toMatchObject({ ok: true, text: T('  <main>\r\n      <p>a</p>\r\n  </main>', '\r\n') });
+    expect(sel(r2, 3)).toBe('<p>');
+  });
 });

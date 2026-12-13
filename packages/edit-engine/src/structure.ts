@@ -1,6 +1,6 @@
 import MagicString from 'magic-string';
 import type { InsertNode, Placement, SourceEntry, StructureOp, StyleProp, WrapLayout } from '@codeframe/core';
-import { locate, type Located } from './locate.js';
+import { locate, type AstNode, type Located } from './locate.js';
 import { escapeText, fail, tagInfo, type EditResult } from './ops.js';
 import type { StyleContext } from './context.js';
 import { applyStyle } from './styles.js';
@@ -124,6 +124,8 @@ function moveNode(source: string, entry: SourceEntry, ref: SourceEntry | null, p
 }
 
 function insertNode(source: string, entry: SourceEntry, position: Placement, node: InsertNode): EditResult {
+  // A component cannot be used inside its own template (it would render itself forever).
+  if (node.type === 'component' && node.file !== null && node.file === entry.file) return fail('unsupported', 'self');
   const loc = locate(source, entry);
   if ('fail' in loc) return fail(loc.fail);
   if (chainBreak(loc, position)) return fail('unsupported', 'ifChain');
@@ -177,16 +179,43 @@ function wrapNode(source: string, entry: SourceEntry, layout: WrapLayout, ctx: S
   return { ok: true, text, select: at };
 }
 
-const UNWRAP_BLOCKERS = ['if', 'else-if', 'else', 'for', 'show', 'slot'];
+const ATTRIBUTE = 6;
+const DIRECTIVE = 7;
+const TEXT = 2;
+
+/** True when the element carries anything that unwrapping would drop: every directive but a bound `class` / `style`, every attribute but `class` / `style`. */
+function hasBehaviour(node: AstNode): boolean {
+  return (node.props ?? []).some((p) => {
+    if (p.type === ATTRIBUTE) return p.name !== 'class' && p.name !== 'style';
+    if (p.type !== DIRECTIVE) return true;
+    return !(p.name === 'bind' && p.arg?.isStatic !== false && (p.arg?.content === 'class' || p.arg?.content === 'style'));
+  });
+}
+
+/** Removes the lines holding `positions` that are blank in `text` (never the last line); `select` follows. */
+function dropBlankLines(text: string, positions: number[], select: number | null): { text: string; select: number | null } {
+  const lines = new Map<number, number>();
+  for (const pos of positions) {
+    const from = text.lastIndexOf('\n', pos - 1) + 1;
+    const to = text.indexOf('\n', pos);
+    if (to !== -1 && /^[ \t\r]*$/.test(text.slice(from, to))) lines.set(from, to + 1);
+  }
+  for (const [from, to] of [...lines].sort((a, b) => b[0] - a[0])) {
+    text = text.slice(0, from) + text.slice(to);
+    if (select !== null && select >= to) select -= to - from;
+  }
+  return { text, select };
+}
 
 function unwrapNode(source: string, entry: SourceEntry): EditResult {
   const loc = locate(source, entry);
   if ('fail' in loc) return fail(loc.fail);
   const { node, indent } = loc;
   if (node.tagType === COMPONENT) return fail('unsupported', 'component');
-  if (hasDirective(node, ...UNWRAP_BLOCKERS)) return fail('unsupported', 'directive');
+  if (hasBehaviour(node)) return fail('unsupported', 'directive');
   const t = tagInfo(loc);
   if (t.closeStart === null) return fail('unsupported', 'container');
+  if (!(node.children ?? []).some((c) => !(c.type === TEXT && String(c.content ?? '').trim() === ''))) return fail('unsupported', 'empty');
   const { start, end, full } = elementRange(loc);
   const child = (node.children ?? []).find((c) => c.type === ELEMENT) ?? null;
   const parent = parentOf(source, node);
@@ -215,6 +244,8 @@ function unwrapNode(source: string, entry: SourceEntry): EditResult {
     const text = source.slice(0, full.start) + shift(body) + source.slice(full.end);
     return result(text, child ? full.start + shift(source.slice(bodyStart, child.loc.start.offset)).length : null);
   }
-  const text = source.slice(0, start) + source.slice(t.openEnd, t.closeStart) + source.slice(end);
-  return result(text, child ? child.loc.start.offset - (t.openEnd - start) : null);
+  const inner = source.slice(t.openEnd, t.closeStart);
+  const joined = source.slice(0, start) + inner + source.slice(end);
+  const cleaned = dropBlankLines(joined, [start, start + inner.length], child ? child.loc.start.offset - (t.openEnd - start) : null);
+  return result(cleaned.text, cleaned.select);
 }

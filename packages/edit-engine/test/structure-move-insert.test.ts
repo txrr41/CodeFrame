@@ -116,6 +116,10 @@ describe('insert', () => {
     expect(r).toMatchObject({ ok: true });
     if (r.ok) expect(r.text).toContain("import B from '../components/B.vue'");
   });
+  it('refuses inserting a component into its own file', () => {
+    const src = '<script setup>\n</script>\n' + MAIN;
+    expect(ins(src, e(5, 5, 'h1'), 'after', { type: 'component', name: 'App', file: 'src/App.vue' })).toEqual({ ok: false, reason: 'unsupported', detail: 'self' });
+  });
   it('inserts a library component without import', () => {
     const r = ins(MAIN, e(3, 5, 'h1'), 'after', { type: 'component', name: 'v-btn', file: null });
     expect(r).toMatchObject({ ok: true });
