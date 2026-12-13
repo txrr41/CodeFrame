@@ -202,6 +202,8 @@ function editClass(ms: MagicString, loc: Located, className: string, add: boolea
 }
 
 export function applyNodeOp(source: string, entry: SourceEntry, op: Exclude<EditOp, { kind: 'setStyle' }>): EditResult {
+  // Structure operations are implemented by later tasks.
+  if (op.kind !== 'setText' && op.kind !== 'setProp' && op.kind !== 'addClass' && op.kind !== 'removeClass') return fail('unsupported');
   const loc = locate(source, entry);
   if ('fail' in loc) return fail(loc.fail);
   if (op.kind === 'addClass' || op.kind === 'removeClass') {

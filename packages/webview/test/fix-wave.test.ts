@@ -63,7 +63,7 @@ function styles(over: Partial<InspectData['styles']> = {}): InspectData['styles'
   for (const p of STYLE_PROPS) s[p] = '0px';
   return { ...s, display: 'block', 'font-weight': '400', ...over };
 }
-const data = (over: Partial<InspectData> = {}): InspectData => ({ styles: styles(), classes: [], text: 'Hi', components: [], owner: null, ...over });
+const data = (over: Partial<InspectData> = {}): InspectData => ({ styles: styles(), classes: [], text: 'Hi', components: [], owner: null, parent: null, ...over });
 const info = (over: Partial<NodeInfo> = {}): NodeInfo => ({
   tag: 'div',
   isComponent: false,

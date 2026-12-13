@@ -23,6 +23,8 @@ export const STYLE_PROPS = [
   'align-items',
   'grid-template-columns',
   'grid-template-rows',
+  'grid-column',
+  'grid-row',
   'background-color',
   'color',
   'opacity',
@@ -48,12 +50,34 @@ export type StyleProp = (typeof STYLE_PROPS)[number];
 
 export type PseudoState = 'hover' | 'focus' | 'active';
 
+export type Placement = 'before' | 'after' | 'inside';
+
+export const INSERT_TAGS = ['div', 'section', 'h2', 'p', 'span', 'a', 'button'] as const;
+export type InsertTag = (typeof INSERT_TAGS)[number];
+
+/** `file` is relative to the root, like `SourceEntry.file`; null for a global library component (e.g. `v-btn`). */
+export type InsertNode =
+  | { type: 'element'; tag: InsertTag; text: string | null }
+  | { type: 'component'; name: string; file: string | null };
+
+export type WrapLayout = 'flex-row' | 'flex-column' | 'grid';
+
 /** `id` is the id of a `SourceEntry`; `value: null` removes. */
 export type EditOp =
   | { kind: 'setText'; id: string; text: string }
   | { kind: 'setProp'; id: string; name: string; value: string | number | boolean | null }
   | { kind: 'addClass' | 'removeClass'; id: string; className: string }
-  | { kind: 'setStyle'; id: string; property: StyleProp; value: string | null; state: PseudoState | null };
+  | { kind: 'setStyle'; id: string; property: StyleProp; value: string | null; state: PseudoState | null }
+  | { kind: 'delete' | 'duplicate' | 'unwrap'; id: string }
+  | { kind: 'move'; id: string; refId: string; position: Placement }
+  /** `id` is the reference element. */
+  | { kind: 'insert'; id: string; position: Placement; node: InsertNode }
+  | { kind: 'wrap'; id: string; layout: WrapLayout }
+  /** `id` is any element of the file; only the file matters. */
+  | { kind: 'removeImport'; id: string; name: string };
+
+export const STRUCTURE_KINDS = ['delete', 'duplicate', 'unwrap', 'move', 'insert', 'wrap', 'removeImport'] as const;
+export type StructureOp = Extract<EditOp, { kind: (typeof STRUCTURE_KINDS)[number] }>;
 
 export type EditFailure =
   | 'stale'
@@ -99,6 +123,8 @@ export type InspectData = {
    * that instance's own use site; null for the app root or without Vue dev internals.
    */
   owner: { id: string; name: string; props: PropInfo[] } | null;
+  /** Computed `display` of the element's parent; null without a parent. */
+  parent: { display: string } | null;
 };
 
 export type HistoryState = {

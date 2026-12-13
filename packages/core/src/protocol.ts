@@ -1,4 +1,4 @@
-import type { EditFailure, EditOp, HistoryState, InspectData, NodeInfo, PseudoState } from './edit.js';
+import type { EditFailure, EditOp, HistoryState, InspectData, NodeInfo, Placement, PseudoState } from './edit.js';
 import type { SourceEntry } from './ids.js';
 import type { RuntimeInfo } from './runtime-info.js';
 import type { StatusItem } from './status.js';
@@ -6,6 +6,9 @@ import type { StatusItem } from './status.js';
 export type Mode = 'navigate' | 'edit';
 
 export type Rect = { x: number; y: number; width: number; height: number };
+
+/** `line` is the indicator rectangle in the app viewport pixels. */
+export type DropSlot = { refKey: string; position: Placement; line: Rect };
 
 export type NodeRef = { key: string; ownId?: string; useIds: string[] };
 
@@ -24,9 +27,12 @@ export type RuntimeToHost =
   | { type: 'cf:rect'; key: string; rect: Rect | null }
   | { type: 'cf:tree'; tree: TreeNode[] }
   /** A Codeframe shortcut pressed while the focus is inside the app (the webview does not see it). */
-  | { type: 'cf:key'; key: 'Escape' | 'e' | 'undo' | 'redo' }
+  | { type: 'cf:key'; key: 'Escape' | 'e' | 'undo' | 'redo' | 'delete' | 'duplicate' | 'moveUp' | 'moveDown' }
   | { type: 'cf:inspected'; key: string; data: InspectData }
-  | { type: 'cf:textCommit'; key: string; text: string };
+  | { type: 'cf:textCommit'; key: string; text: string }
+  | { type: 'cf:dragOver'; key: string; slot: DropSlot | null }
+  | { type: 'cf:drop'; key: string; slot: DropSlot }
+  | { type: 'cf:dropSlot'; probe: number; slot: DropSlot | null };
 
 /** Host para o runtime. */
 export type HostToRuntime =
@@ -37,7 +43,8 @@ export type HostToRuntime =
   | { type: 'cf:inspect'; key: string }
   | { type: 'cf:forceState'; key: string | null; state: PseudoState | null }
   /** The last `cf:textCommit` for `key` was not written (cancelled or failed): put the old text back. */
-  | { type: 'cf:textRevert'; key: string };
+  | { type: 'cf:textRevert'; key: string }
+  | { type: 'cf:dropProbe'; probe: number; x: number; y: number; dragKey: string | null };
 
 /** Webview para a extensão. */
 export type WebviewToExt =
@@ -66,7 +73,8 @@ export type ExtToWebview =
   | { type: 'snippet'; id: string; file: string; line: number; startLine: number; text: string }
   /** The snippet for `id` could not be produced (unknown element, file outside the project or unreadable). */
   | { type: 'snippetError'; id: string }
-  | { type: 'editResult'; requestId: number; ok: true }
+  | { type: 'editResult'; requestId: number; ok: true; selectId?: string; unusedImport?: string }
   | { type: 'editResult'; requestId: number; ok: false; reason: EditFailure; detail: string | null }
   | { type: 'nodeInfo'; id: string; info: NodeInfo | null }
-  | { type: 'history'; state: HistoryState };
+  | { type: 'history'; state: HistoryState }
+  | { type: 'palette'; components: { name: string; file: string }[]; library: 'vuetify' | null };

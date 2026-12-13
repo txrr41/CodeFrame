@@ -208,6 +208,13 @@ describe('EditService.describe', () => {
 describe('editLabel', () => {
   it('builds localized labels from the op', () => {
     expect(editLabel({ kind: 'setText', id: 'x', text: 'a' }, l10n)).toBe('Texto');
+    expect(editLabel({ kind: 'delete', id: 'x' }, l10n, 'h1')).toBe('Delete h1');
+    expect(editLabel({ kind: 'wrap', id: 'x', layout: 'grid' }, l10n)).toBe('Wrap in grid');
+    expect(editLabel({ kind: 'wrap', id: 'x', layout: 'flex-row' }, l10n)).toBe('Wrap in flex');
+    expect(editLabel({ kind: 'insert', id: 'x', position: 'after', node: { type: 'component', name: 'VBtn', file: null } }, l10n)).toBe('Insert VBtn');
+    expect(editLabel({ kind: 'insert', id: 'x', position: 'after', node: { type: 'element', tag: 'p', text: null } }, l10n)).toBe('Insert p');
+    expect(editLabel({ kind: 'removeImport', id: 'x', name: 'Foo' }, l10n)).toBe('Remove import Foo');
+    expect(editLabel({ kind: 'setStyle', id: 'x', property: 'grid-row', value: '1', state: null }, l10n)).toBe('Grid row');
     expect(editLabel({ kind: 'setProp', id: 'x', name: 'size', value: 1 }, l10n)).toBe('Prop size');
     expect(editLabel({ kind: 'addClass', id: 'x', className: 'pa-4' }, l10n)).toBe('Classe pa-4');
     expect(editLabel({ kind: 'removeClass', id: 'x', className: 'pa-4' }, l10n)).toBe('Classe pa-4');

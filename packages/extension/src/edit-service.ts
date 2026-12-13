@@ -173,7 +173,7 @@ export class EditService {
 }
 
 /** History label of an edit, localized ("Padding top" / "Padding superior"). */
-export function editLabel(op: EditOp, l10n: L10n): string {
+export function editLabel(op: EditOp, l10n: L10n, tag = ''): string {
   switch (op.kind) {
     case 'setText':
       return l10n.t('Text');
@@ -186,6 +186,20 @@ export function editLabel(op: EditOp, l10n: L10n): string {
       const label = styleLabel(op.property, l10n);
       return op.state ? l10n.t('{0} ({1})', label, `:${op.state}`) : label;
     }
+    case 'delete':
+      return l10n.t('Delete {0}', tag);
+    case 'duplicate':
+      return l10n.t('Duplicate {0}', tag);
+    case 'move':
+      return l10n.t('Move {0}', tag);
+    case 'insert':
+      return l10n.t('Insert {0}', op.node.type === 'element' ? op.node.tag : op.node.name);
+    case 'wrap':
+      return op.layout === 'grid' ? l10n.t('Wrap in grid') : l10n.t('Wrap in flex');
+    case 'unwrap':
+      return l10n.t('Unwrap {0}', tag);
+    case 'removeImport':
+      return l10n.t('Remove import {0}', op.name);
   }
 }
 
@@ -239,6 +253,10 @@ function styleLabel(p: StyleProp, l10n: L10n): string {
       return l10n.t('Grid columns');
     case 'grid-template-rows':
       return l10n.t('Grid rows');
+    case 'grid-column':
+      return l10n.t('Grid column');
+    case 'grid-row':
+      return l10n.t('Grid row');
     case 'background-color':
       return l10n.t('Background');
     case 'color':
