@@ -84,3 +84,15 @@ it('ignores the generated <style data-cf-force> insert/remove', () => {
   expect(_isRel(rec([], [s]))).toBe(false);
   expect(_isRel(rec([document.createElement('div'), s], []))).toBe(true);
 });
+
+it('ignores the preview nodes coming and going', () => {
+  const rec = (added: Node[], removed: Node[]) =>
+    ({ type: 'childList', addedNodes: added, removedNodes: removed }) as unknown as MutationRecord;
+  const node = document.createElement('div');
+  node.setAttribute('data-cf-preview', 'node');
+  const sheet = document.createElement('style');
+  sheet.setAttribute('data-cf-preview', 'sheet');
+  expect(_isRel(rec([node], []))).toBe(false);
+  expect(_isRel(rec([], [node, sheet]))).toBe(false);
+  expect(_isRel(rec([node, document.createElement('p')], []))).toBe(true);
+});

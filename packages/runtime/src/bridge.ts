@@ -1,4 +1,4 @@
-import type { HostToRuntime, Mode, PseudoState, RuntimeToHost } from '@codeframe/core';
+import { INSERT_TAGS, type HostToRuntime, type InsertNode, type InsertTag, type Mode, type PreviewSlot, type PreviewSource, type PseudoState, type RuntimeToHost } from '@codeframe/core';
 
 export type BridgeHandlers = {
   onReady?: () => void;
@@ -9,6 +9,8 @@ export type BridgeHandlers = {
   onForceState?: (key: string | null, state: PseudoState | null) => void;
   onTextRevert?: (key: string) => void;
   onDropProbe?: (probe: number, x: number, y: number, dragKey: string | null) => void;
+  onPreview?: (source: PreviewSource, slot: PreviewSlot) => void;
+  onPreviewEnd?: (keep: boolean) => void;
 };
 
 export type Bridge = {
@@ -20,6 +22,27 @@ export type Bridge = {
   send(msg: RuntimeToHost): void;
   dispose(): void;
 };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+const isPlacement = (v: unknown) => v === 'before' || v === 'after' || v === 'inside';
+const nullableString = (v: unknown) => v === null || typeof v === 'string';
+
+function parseInsertNode(n: unknown): InsertNode | null {
+  if (!isRecord(n)) return null;
+  if (n.type === 'element')
+    return (INSERT_TAGS as readonly unknown[]).includes(n.tag) && nullableString(n.text) ? { type: 'element', tag: n.tag as InsertTag, text: n.text as string | null } : null;
+  if (n.type === 'component') return typeof n.name === 'string' && nullableString(n.file) ? { type: 'component', name: n.name, file: n.file as string | null } : null;
+  return null;
+}
+
+function parsePreview(source: unknown, slot: unknown): { source: PreviewSource; slot: PreviewSlot } | null {
+  if (!isRecord(slot) || typeof slot.refKey !== 'string' || !isPlacement(slot.position) || !isRecord(source)) return null;
+  const at: PreviewSlot = { refKey: slot.refKey, position: slot.position as PreviewSlot['position'] };
+  if (source.kind === 'move') return typeof source.key === 'string' ? { source: { kind: 'move', key: source.key }, slot: at } : null;
+  if (source.kind !== 'insert' || typeof source.label !== 'string' || !nullableString(source.sampleKey)) return null;
+  const node = parseInsertNode(source.node);
+  return node ? { source: { kind: 'insert', node, label: source.label, sampleKey: source.sampleKey as string | null }, slot: at } : null;
+}
 
 function parseHostMessage(data: unknown): HostToRuntime | null {
   if (typeof data !== 'object' || data === null) return null;
@@ -54,6 +77,12 @@ function parseHostMessage(data: unknown): HostToRuntime | null {
         (m.dragKey === null || typeof m.dragKey === 'string')
         ? { type: 'cf:dropProbe', probe: m.probe, x: m.x, y: m.y, dragKey: m.dragKey }
         : null;
+    case 'cf:preview': {
+      const p = parsePreview(m.source, m.slot);
+      return p ? { type: 'cf:preview', ...p } : null;
+    }
+    case 'cf:previewEnd':
+      return typeof m.keep === 'boolean' ? { type: 'cf:previewEnd', keep: m.keep } : null;
     default:
       return null;
   }
@@ -114,6 +143,13 @@ export function createBridge(win: Window, token: string, handlers: BridgeHandler
         break;
       case 'cf:dropProbe':
         if (mode === 'edit') handlers.onDropProbe?.(msg.probe, msg.x, msg.y, msg.dragKey);
+        break;
+      case 'cf:preview':
+        if (mode === 'edit') handlers.onPreview?.(msg.source, msg.slot);
+        break;
+      case 'cf:previewEnd':
+        // Ending is always allowed: nothing may stay in the page.
+        handlers.onPreviewEnd?.(msg.keep);
         break;
     }
   };

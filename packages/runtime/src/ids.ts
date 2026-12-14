@@ -20,9 +20,9 @@ export function isIdAttribute(name: string | null): boolean {
 /** Node added/removed, or an id attribute changed. */
 export function isRelevantMutation(r: MutationRecord): boolean {
   if (r.type === 'childList') {
-    // Our own forced-state sheet coming and going is not an app change.
+    // Our own nodes coming and going (forced-state sheet, live drag preview) are not an app change.
     const nodes = [...Array.from(r.addedNodes), ...Array.from(r.removedNodes)];
-    return !(nodes.length > 0 && nodes.every((n) => n instanceof Element && n.hasAttribute('data-cf-force')));
+    return !(nodes.length > 0 && nodes.every((n) => n instanceof Element && (n.hasAttribute('data-cf-force') || n.closest('[data-cf-preview]') !== null)));
   }
   return r.type === 'attributes' && isIdAttribute(r.attributeName);
 }

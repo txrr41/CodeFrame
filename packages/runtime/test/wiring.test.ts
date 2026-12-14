@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startRuntime } from '../src/index.js';
 import { click, setupParent } from './helpers.js';
 
@@ -80,5 +80,60 @@ describe('after hello', () => {
     force();
     force('nope#0');
     expect(forced()).toBe(false);
+  });
+});
+
+describe('live drag preview', () => {
+  const previewNode = () => document.querySelector('[data-cf-preview="node"]');
+  const show = () => env.post({ type: 'cf:preview', source: { kind: 'move', key: 'otheraaa#0' }, slot: { refKey: KEY, position: 'before' } });
+  const trees = () => env.parentPost.mock.calls.filter((c) => c[0].type === 'cf:tree').length;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  beforeEach(() => {
+    env.hello();
+    env.post({ type: 'cf:setMode', mode: 'edit' });
+  });
+
+  it('shows the preview without rebuilding the tree', async () => {
+    await wait(200);
+    const before = trees();
+    show();
+    expect(previewNode()).not.toBeNull();
+    expect(document.querySelector('i[data-cf]')!.hasAttribute('data-cf-hidden')).toBe(true);
+    await wait(200);
+    expect(trees()).toBe(before);
+  });
+
+  it('switching to navigate removes it', () => {
+    show();
+    env.post({ type: 'cf:setMode', mode: 'navigate' });
+    expect(previewNode()).toBeNull();
+    expect(document.querySelector('[data-cf-hidden]')).toBeNull();
+  });
+
+  it('a kept preview goes when the page really changes', async () => {
+    show();
+    env.post({ type: 'cf:previewEnd', keep: true });
+    await wait(0);
+    expect(previewNode()).not.toBeNull();
+    document.body.insertAdjacentHTML('beforeend', '<b data-cf="newbbbbb">n</b>');
+    await wait(0);
+    expect(previewNode()).toBeNull();
+  });
+
+  it('a drop probe over the preview answers the previous slot', () => {
+    (document as unknown as { elementsFromPoint: unknown }).elementsFromPoint = () => [document.querySelector('p')!];
+    const p = document.querySelector('p') as HTMLElement;
+    p.getBoundingClientRect = () => ({ x: 0, y: 100, width: 100, height: 20, left: 0, top: 100, right: 100, bottom: 120 }) as DOMRect;
+    env.post({ type: 'cf:dropProbe', probe: 1, x: 50, y: 102, dragKey: null });
+    const slots = () => env.parentPost.mock.calls.map((c) => c[0]).filter((m) => m.type === 'cf:dropSlot');
+    const first = slots().at(-1).slot;
+    expect(first).toMatchObject({ refKey: KEY, position: 'before' });
+    show();
+    (previewNode() as HTMLElement).getBoundingClientRect = () => ({ x: 0, y: 100, width: 100, height: 20, left: 0, top: 100, right: 100, bottom: 120 }) as DOMRect;
+    p.getBoundingClientRect = () => ({ x: 0, y: 120, width: 100, height: 20, left: 0, top: 120, right: 100, bottom: 140 }) as DOMRect;
+    env.post({ type: 'cf:dropProbe', probe: 2, x: 50, y: 118, dragKey: null });
+    expect(slots().at(-1)).toEqual({ type: 'cf:dropSlot', probe: 2, slot: first });
+    delete (document as unknown as { elementsFromPoint?: unknown }).elementsFromPoint;
+    vi.restoreAllMocks();
   });
 });

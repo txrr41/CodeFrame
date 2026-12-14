@@ -9,6 +9,8 @@ export type DraggerOpts = {
   selected: () => Element | null;
   keyOf: (el: Element) => string | null;
   isEditing: (t: EventTarget | null) => boolean;
+  /** True while (x, y) is over the live preview: the slot stays as it is. */
+  holds?: (x: number, y: number) => boolean;
 };
 
 type Session = { el: Element; key: string; x0: number; y0: number; x: number; y: number; dragging: boolean; slot: DropSlot | null };
@@ -43,7 +45,7 @@ export function createDragger(win: Window, bridge: Bridge, opts: DraggerOpts): {
   const tick = () => {
     frame = 0;
     if (!session?.dragging) return;
-    session.slot = compute(session);
+    if (!opts.holds?.(session.x, session.y)) session.slot = compute(session);
     bridge.send({ type: 'cf:dragOver', key: session.key, slot: session.slot });
   };
 

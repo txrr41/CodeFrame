@@ -177,3 +177,23 @@ it('dragstart is prevented during a session only', async () => {
   mouse('pointerdown', p1, 10, 10);
   expect(ev()).toBe(true);
 });
+
+it('keeps the slot while holds() says the pointer is over the preview', async () => {
+  dragger.dispose();
+  let hold = false;
+  dragger = createDragger(window, bridge, { selected: () => selectedEl, keyOf: (el) => picker.keyOf(el), isEditing: () => false, holds: () => hold });
+  edit();
+  mouse('pointerdown', q('[data-cf=p1]'), 10, 10);
+  mouse('pointermove', window, 10, 53);
+  await vi.advanceTimersByTimeAsync(20);
+  const first = sent('cf:dragOver').at(-1).slot;
+  hold = true;
+  (document as unknown as { elementsFromPoint: unknown }).elementsFromPoint = () => [q('[data-cf=list]')];
+  mouse('pointermove', window, 10, 95);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(sent('cf:dragOver').at(-1).slot).toEqual(first);
+  hold = false;
+  mouse('pointermove', window, 10, 96);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(sent('cf:dragOver').at(-1).slot).not.toEqual(first);
+});

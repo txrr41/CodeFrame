@@ -9,6 +9,8 @@ import { inspect } from './inspect.js';
 import { forceState } from './force-state.js';
 import { isRelevantMutation } from './ids.js';
 import { createInspectWatcher } from './inspect-watch.js';
+import { createPreview } from './preview.js';
+import type { DropSlot } from '@codeframe/core';
 
 export { createBridge, type Bridge, type BridgeHandlers } from './bridge.js';
 export { keyOf, readIds } from './ids.js';
@@ -75,12 +77,19 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     if (current !== el) inspectWatcher.watch(key, current);
   });
 
+  const preview = createPreview(win.document, (key) => picker?.elementByKey(key) ?? null);
+  /** The last slot a drop probe answered: repeated while the pointer is over the preview. */
+  let lastProbeSlot: DropSlot | null = null;
+  const onPageHide = () => preview.dispose();
+  win.addEventListener('pagehide', onPageHide);
+
   const bridge = createBridge(win, opts.token, {
     onReady: sendTree,
     onSelectByKey: (key) => picker?.selectByKey(key),
     onClearHover: () => picker?.clearHover(),
     onModeChange: (mode) => {
       dragger?.cancel();
+      preview.end(false);
       if (mode === 'navigate') {
         textEditor?.cancel();
         picker?.clearHover();
@@ -96,9 +105,14 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     },
     onTextRevert: (key) => textEditor?.revert(key),
     onDropProbe: (probe, x, y, dragKey) => {
-      const dragged = dragKey === null ? null : (picker?.elementByKey(dragKey) ?? null);
-      bridge.send({ type: 'cf:dropSlot', probe, slot: dropSlotAt(win.document, x, y, dragged, (el) => picker?.keyOf(el) ?? null) });
+      if (!preview.holds(x, y)) {
+        const dragged = dragKey === null ? null : (picker?.elementByKey(dragKey) ?? null);
+        lastProbeSlot = dropSlotAt(win.document, x, y, dragged, (el) => picker?.keyOf(el) ?? null);
+      }
+      bridge.send({ type: 'cf:dropSlot', probe, slot: lastProbeSlot });
     },
+    onPreview: (source, slot) => preview.show(source, slot),
+    onPreviewEnd: (keep) => preview.end(keep),
     onForceState: (key, state) => {
       const el = key === null ? null : (picker?.elementByKey(key) ?? null);
       forcedKey = el && state ? key : null;
@@ -123,12 +137,16 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     selected: () => (selectedKey ? (picker?.elementByKey(selectedKey) ?? null) : null),
     keyOf: (el) => picker?.keyOf(el) ?? null,
     isEditing: (t) => textEditor!.isEditing(t),
+    holds: (x, y) => preview.holds(x, y),
   });
   const stopKeys = createKeyForwarder(win, bridge);
 
   // `attributeFilter` cannot match the `data-cf-u-*` prefix, so attribute records are filtered here.
   const treeObserver = new MutationObserver((records) => {
-    if (records.some(isRelevantMutation)) scheduleTree();
+    if (!records.some(isRelevantMutation)) return;
+    // The page changed (after a drop, the edit's result): a preview kept through the drop goes now.
+    preview.appChanged();
+    scheduleTree();
   });
   treeObserver.observe(win.document.documentElement, { childList: true, subtree: true, attributes: true });
 
@@ -138,6 +156,8 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     inspectWatcher.stop();
     stopKeys();
     dragger?.dispose();
+    preview.dispose();
+    win.removeEventListener('pagehide', onPageHide);
     textEditor?.dispose();
     picker?.dispose();
     bridge.dispose();
