@@ -9,7 +9,7 @@ export type BridgeHandlers = {
   onForceState?: (key: string | null, state: PseudoState | null) => void;
   onTextRevert?: (key: string) => void;
   onDropProbe?: (probe: number, x: number, y: number, dragKey: string | null) => void;
-  onPreview?: (source: PreviewSource, slot: PreviewSlot) => void;
+  onPreview?: (source: PreviewSource, slot: PreviewSlot | null) => void;
   onPreviewEnd?: (keep: boolean) => void;
 };
 
@@ -35,9 +35,10 @@ function parseInsertNode(n: unknown): InsertNode | null {
   return null;
 }
 
-function parsePreview(source: unknown, slot: unknown): { source: PreviewSource; slot: PreviewSlot } | null {
-  if (!isRecord(slot) || typeof slot.refKey !== 'string' || !isPlacement(slot.position) || !isRecord(source)) return null;
-  const at: PreviewSlot = { refKey: slot.refKey, position: slot.position as PreviewSlot['position'] };
+function parsePreview(source: unknown, slot: unknown): { source: PreviewSource; slot: PreviewSlot | null } | null {
+  if (!isRecord(source)) return null;
+  if (slot !== null && (!isRecord(slot) || typeof slot.refKey !== 'string' || !isPlacement(slot.position))) return null;
+  const at: PreviewSlot | null = slot === null ? null : { refKey: slot.refKey as string, position: slot.position as PreviewSlot['position'] };
   if (source.kind === 'move') return typeof source.key === 'string' ? { source: { kind: 'move', key: source.key }, slot: at } : null;
   if (source.kind !== 'insert' || typeof source.label !== 'string' || !nullableString(source.sampleKey)) return null;
   const node = parseInsertNode(source.node);

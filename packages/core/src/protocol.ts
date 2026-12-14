@@ -30,7 +30,10 @@ export type RuntimeToHost =
   | { type: 'cf:key'; key: 'Escape' | 'e' | 'undo' | 'redo' | 'delete' | 'duplicate' | 'moveUp' | 'moveDown' }
   | { type: 'cf:inspected'; key: string; data: InspectData }
   | { type: 'cf:textCommit'; key: string; text: string }
+  /** `slot: null`: nothing to drop on under the pointer; the drag goes on. */
   | { type: 'cf:dragOver'; key: string; slot: DropSlot | null }
+  /** The drag of `key` ended without a drop (Esc, pointer lost, mode switch). */
+  | { type: 'cf:dragCancel'; key: string }
   | { type: 'cf:drop'; key: string; slot: DropSlot }
   | { type: 'cf:dropSlot'; probe: number; slot: DropSlot | null };
 
@@ -45,8 +48,11 @@ export type HostToRuntime =
   /** The last `cf:textCommit` for `key` was not written (cancelled or failed): put the old text back. */
   | { type: 'cf:textRevert'; key: string }
   | { type: 'cf:dropProbe'; probe: number; x: number; y: number; dragKey: string | null }
-  /** Shows, in the page, the dragged element (or the palette item) at `slot`: a runtime-owned copy, the original hidden. */
-  | { type: 'cf:preview'; source: PreviewSource; slot: PreviewSlot }
+  /**
+   * Shows, in the page, the dragged element (or the palette item) at `slot`: a runtime-owned copy, the original hidden.
+   * `slot: null` (no valid place under the pointer): no copy, but a moved element stays lifted (hidden) until the drag ends.
+   */
+  | { type: 'cf:preview'; source: PreviewSource; slot: PreviewSlot | null }
   /** Ends the preview: now (`keep: false`), or once the page changes after a drop (`keep: true`, at most 2 s). */
   | { type: 'cf:previewEnd'; keep: boolean };
 

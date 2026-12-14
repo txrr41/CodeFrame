@@ -133,6 +133,12 @@ describe('live drag preview', () => {
     p.getBoundingClientRect = () => ({ x: 0, y: 120, width: 100, height: 20, left: 0, top: 120, right: 100, bottom: 140 }) as DOMRect;
     env.post({ type: 'cf:dropProbe', probe: 2, x: 50, y: 118, dragKey: null });
     expect(slots().at(-1)).toEqual({ type: 'cf:dropSlot', probe: 2, slot: first });
+    // A preview at another slot (a layers row drag) does not make the old answer come back.
+    env.post({ type: 'cf:preview', source: { kind: 'move', key: 'otheraaa#0' }, slot: { refKey: KEY, position: 'after' } });
+    (previewNode() as HTMLElement).getBoundingClientRect = () => ({ x: 0, y: 100, width: 100, height: 20, left: 0, top: 100, right: 100, bottom: 120 }) as DOMRect;
+    p.getBoundingClientRect = () => ({ x: 0, y: 80, width: 100, height: 20, left: 0, top: 80, right: 100, bottom: 100 }) as DOMRect;
+    env.post({ type: 'cf:dropProbe', probe: 3, x: 50, y: 110, dragKey: null });
+    expect(slots().at(-1).slot).toMatchObject({ refKey: KEY, position: 'after' });
     delete (document as unknown as { elementsFromPoint?: unknown }).elementsFromPoint;
     vi.restoreAllMocks();
   });

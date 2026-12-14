@@ -60,7 +60,7 @@ export function createDragger(win: Window, bridge: Bridge, opts: DraggerOpts): {
     end();
     if (s?.dragging) {
       armSwallow();
-      bridge.send({ type: 'cf:dragOver', key: s.key, slot: null });
+      bridge.send({ type: 'cf:dragCancel', key: s.key });
     }
   };
 
@@ -97,7 +97,8 @@ export function createDragger(win: Window, bridge: Bridge, opts: DraggerOpts): {
     const m = e as MouseEvent;
     s.x = m.clientX;
     s.y = m.clientY;
-    s.slot = compute(s);
+    // Released over the preview: drop where it is shown (the copy takes no pointer, the point would hit what is behind it).
+    if (!opts.holds?.(s.x, s.y)) s.slot = compute(s);
     // The click that follows the pointerup must not select.
     armSwallow();
     if (s.slot) bridge.send({ type: 'cf:drop', key: s.key, slot: s.slot });

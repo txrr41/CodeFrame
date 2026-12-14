@@ -88,6 +88,18 @@ describe('canvas drag', () => {
     expect(previews(runtimePost).filter((m) => m.type === 'cf:previewEnd')).toHaveLength(1);
   });
 
+  it('nothing under the pointer keeps the element lifted; a cancel from the page ends the preview', async () => {
+    const { w: wrapper, runtimePost, fromRuntime } = await setup();
+    fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
+    fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: null });
+    await flushPromises();
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:preview', source: { kind: 'move', key: 'pp#0' }, slot: null });
+    fromRuntime({ type: 'cf:dragCancel', key: 'pp#0' });
+    await flushPromises();
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:previewEnd', keep: false });
+    expect(wrapper.find('[data-test=drop-indicator]').exists()).toBe(false);
+  });
+
   it('a refused drop takes the preview away at once', async () => {
     const { runtimePost, fromRuntime } = await setup();
     fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
@@ -116,13 +128,15 @@ describe('canvas drag', () => {
     const slot = { refKey: 'bbin#0', position: 'before', line };
     fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot });
     await flushPromises();
-    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:previewEnd', keep: false });
+    // A move keeps the original lifted (hidden) while the slot is invalid: the page does not jump back.
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:preview', source: { kind: 'move', key: 'pp#0' }, slot: null });
     const ind = wrapper.get('[data-test=drop-indicator]');
     expect(ind.attributes('data-valid')).toBe('false');
     expect(ind.text()).toContain(t('drop.invalid'));
     fromRuntime({ type: 'cf:drop', key: 'pp#0', slot });
     await flushPromises();
     expect(ops()).toEqual([]);
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:previewEnd', keep: false });
   });
 
   it('a drop inside a component root lands after its use, like the click path', async () => {

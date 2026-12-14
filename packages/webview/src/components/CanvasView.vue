@@ -29,6 +29,7 @@ const emit = defineEmits<{
   textCommit: [key: string, text: string];
   /** The runtime is dragging the node `key` over `slot` (null: over nothing). */
   dragOver: [key: string, slot: DropSlot | null];
+  dragCancel: [key: string];
   drop: [key: string, slot: DropSlot];
   /** The answer to the latest `probe`. */
   dropSlot: [slot: DropSlot | null];
@@ -160,6 +161,9 @@ function onMessage(e: MessageEvent) {
       emit('dragOver', msg.key, msg.slot === null ? null : asDropSlot(msg.slot));
       break;
     }
+    case 'cf:dragCancel':
+      if (typeof msg.key === 'string') emit('dragCancel', msg.key);
+      break;
     case 'cf:drop': {
       const slot = asDropSlot(msg.slot);
       if (typeof msg.key === 'string' && slot) emit('drop', msg.key, slot);

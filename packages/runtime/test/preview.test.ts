@@ -146,3 +146,37 @@ describe('preview', () => {
     expect(isPreviewNode(q('[data-cf=a]'))).toBe(false);
   });
 });
+
+describe('preview without a slot', () => {
+  it('a move with no slot keeps the original hidden and shows no copy', () => {
+    p.show({ kind: 'move', key: 'b#0' }, { refKey: 'a#0', position: 'before' });
+    p.show({ kind: 'move', key: 'b#0' }, null);
+    expect(node()).toBeNull();
+    expect(q('[data-cf=b]').hasAttribute('data-cf-hidden')).toBe(true);
+    expect(p.holds(0, 0)).toBe(false);
+    p.end(false);
+    expect(q('[data-cf=b]').hasAttribute('data-cf-hidden')).toBe(false);
+  });
+  it('an insert with no slot shows nothing', () => {
+    p.show({ kind: 'insert', node: { type: 'element', tag: 'p', text: 'x' }, label: 'p', sampleKey: null }, null);
+    expect(node()).toBeNull();
+  });
+  it('slot() is the slot shown, or null', () => {
+    expect(p.slot()).toBeNull();
+    p.show({ kind: 'move', key: 'b#0' }, { refKey: 'a#0', position: 'after' });
+    expect(p.slot()).toEqual({ refKey: 'a#0', position: 'after' });
+    p.end(false);
+    expect(p.slot()).toBeNull();
+  });
+  it('tells the page layout changed on show and on every clear', () => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    p.dispose();
+    p = createPreview(document, byKey, onChange);
+    p.show({ kind: 'move', key: 'b#0' }, { refKey: 'a#0', position: 'after' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    p.end(true);
+    vi.advanceTimersByTime(2000);
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+});

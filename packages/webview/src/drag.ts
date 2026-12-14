@@ -34,7 +34,7 @@ export function useDragController(opts: {
   /** Resolves true when the edit was written; false when it failed or waits for a confirmation. */
   send: (op: EditOp) => Promise<boolean>;
   /** The live preview in the page: where the dragged element would land, while the slot is valid. */
-  preview?: { show(source: PreviewSource, slot: PreviewSlot): void; end(keep: boolean): void };
+  preview?: { show(source: PreviewSource, slot: PreviewSlot | null): void; end(keep: boolean): void };
   /** Tabs that open when the pointer rests on them during a drag. */
   spring?: { at(clientX: number, clientY: number): string | null; activate(id: string): void };
 }) {
@@ -112,17 +112,20 @@ export function useDragController(opts: {
     return { kind: 'insert', node, label: dragLabel, sampleKey };
   }
 
-  /** Brings the page's preview in line with the state: shown while the slot is valid, gone otherwise. */
+  /**
+   * Brings the page's preview in line with the state: shown while the slot is valid. Without a valid slot a moved
+   * element stays lifted (hidden, no copy) until the drag ends, so the page does not jump; a palette item shows nothing.
+   */
   function syncPreview() {
     const s = state.value;
-    if (s?.slot && s.valid) {
-      const source = previewSource(s.source);
-      const slot: PreviewSlot = { refKey: s.slot.refKey, position: s.slot.position };
-      const key = JSON.stringify([source, slot]);
-      if (key === shown) return;
-      shown = key;
-      opts.preview?.show(source, slot);
-    } else endPreview(false);
+    const valid = !!s?.slot && s.valid;
+    if (!s || (!valid && s.source.kind !== 'move')) return endPreview(false);
+    const source = previewSource(s.source);
+    const slot: PreviewSlot | null = valid ? { refKey: s.slot!.refKey, position: s.slot!.position } : null;
+    const key = JSON.stringify([source, slot]);
+    if (key === shown) return;
+    shown = key;
+    opts.preview?.show(source, slot);
   }
   function endPreview(keep: boolean) {
     if (shown === null) return;
@@ -159,12 +162,20 @@ export function useDragController(opts: {
 
   function onDragOver(key: string, slot: DropSlot | null): void {
     const node = find(key);
-    if (!node || !slot) {
+    if (!node) {
       if (state.value?.source.kind === 'move') state.value = null;
       syncPreview();
       return;
     }
-    set({ kind: 'move', node: toRef(node) }, atInstance(slot));
+    // No slot under the pointer: the move goes on (the element stays lifted), nothing is marked.
+    set({ kind: 'move', node: toRef(node) }, slot && atInstance(slot));
+  }
+
+  /** The page ended its drag without a drop: the element comes back, nothing is marked. */
+  function onDragCancel(): void {
+    if (state.value?.source.kind !== 'move' || pointerDriven) return;
+    state.value = null;
+    endPreview(false);
   }
 
   function onDrop(key: string, dropped: DropSlot): void {
@@ -329,5 +340,5 @@ export function useDragController(opts: {
 
   onBeforeUnmount(reset);
 
-  return { state, indicator, ghost, spring, rowDrop, onDragOver, onDrop, begin, beginMove, move, onDropSlot, end, lost, cancel };
+  return { state, indicator, ghost, spring, rowDrop, onDragOver, onDragCancel, onDrop, begin, beginMove, move, onDropSlot, end, lost, cancel };
 }

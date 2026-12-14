@@ -15,8 +15,13 @@ const SHEET = `[${HIDDEN}]{display:none!important}
 [${MARK}="node"][data-cf-box]{display:flex;align-items:center;box-sizing:border-box;padding:4px 8px;border:2px dashed ${ACCENT};outline:none!important;color:${ACCENT};font:12px system-ui,sans-serif}`;
 
 export type Preview = {
-  /** Shows `source` at `slot`, replacing any preview. Nothing when the reference (or the moved element) is not found. */
-  show(source: PreviewSource, slot: PreviewSlot): void;
+  /**
+   * Shows `source` at `slot`, replacing any preview. Nothing when the reference (or the moved element) is not found.
+   * `slot: null`: no copy; a moved element stays hidden (lifted), so the page does not jump while the target is invalid.
+   */
+  show(source: PreviewSource, slot: PreviewSlot | null): void;
+  /** The slot the copy is shown at, or null. */
+  slot(): PreviewSlot | null;
   /** `keep: false`: removes it now. `keep: true`: leaves it until `appChanged()` or 2000 ms (the drop's result arriving). */
   end(keep: boolean): void;
   /** The page changed: removes a kept preview; an active one stays. */
@@ -45,21 +50,26 @@ const visible = (el: Element) => {
   return r.width > 0 && r.height > 0;
 };
 
-export function createPreview(doc: Document, elementByKey: (key: string) => Element | null): Preview {
+/** `onChange`: the page layout changed (a copy came or went, an element was hidden or shown): boxes drawn over it are stale. */
+export function createPreview(doc: Document, elementByKey: (key: string) => Element | null, onChange: () => void = () => {}): Preview {
   let sheet: HTMLStyleElement | null = null;
   let node: Element | null = null;
   let hidden: Element | null = null;
   let kept = false;
+  let at: PreviewSlot | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const clear = () => {
     clearTimeout(timer);
     timer = undefined;
+    const changed = node !== null || hidden !== null;
+    at = null;
     node?.remove();
     node = null;
     hidden?.removeAttribute(HIDDEN);
     hidden = null;
     kept = false;
+    if (changed) onChange();
   };
 
   const ensureSheet = () => {
@@ -99,6 +109,16 @@ export function createPreview(doc: Document, elementByKey: (key: string) => Elem
   return {
     show(source, slot) {
       clear();
+      if (slot === null) {
+        const original = source.kind === 'move' ? elementByKey(source.key) : null;
+        if (original) {
+          ensureSheet();
+          original.setAttribute(HIDDEN, '');
+          hidden = original;
+          onChange();
+        }
+        return;
+      }
       const ref = elementByKey(slot.refKey);
       const built = ref ? build(source) : null;
       if (!ref || !built) return;
@@ -109,11 +129,14 @@ export function createPreview(doc: Document, elementByKey: (key: string) => Elem
       else if (slot.position === 'after') ref.after(el);
       else ref.append(el);
       node = el;
+      at = { refKey: slot.refKey, position: slot.position };
       if (built.original) {
         built.original.setAttribute(HIDDEN, '');
         hidden = built.original;
       }
+      onChange();
     },
+    slot: () => (node && !kept ? at : null),
     end(keep) {
       if (!keep || !node) return clear();
       kept = true;

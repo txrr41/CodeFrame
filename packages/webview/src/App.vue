@@ -418,6 +418,7 @@ onBeforeUnmount(() => {
         @text-commit="onTextCommit"
         @ready="selection.onReady"
         @drag-over="drag.onDragOver"
+        @drag-cancel="drag.onDragCancel"
         @drop="drag.onDrop"
         @drop-slot="drag.onDropSlot"
         @reset="drag.cancel()"

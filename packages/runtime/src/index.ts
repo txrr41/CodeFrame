@@ -77,7 +77,11 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     if (current !== el) inspectWatcher.watch(key, current);
   });
 
-  const preview = createPreview(win.document, (key) => picker?.elementByKey(key) ?? null);
+  const preview = createPreview(
+    win.document,
+    (key) => picker?.elementByKey(key) ?? null,
+    () => picker?.scheduleRects(),
+  );
   /** The last slot a drop probe answered: repeated while the pointer is over the preview. */
   let lastProbeSlot: DropSlot | null = null;
   const onPageHide = () => preview.dispose();
@@ -90,6 +94,7 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     onModeChange: (mode) => {
       dragger?.cancel();
       preview.end(false);
+      lastProbeSlot = null;
       if (mode === 'navigate') {
         textEditor?.cancel();
         picker?.clearHover();
@@ -105,14 +110,20 @@ export function startRuntime(opts: { token: string; version: string }): () => vo
     },
     onTextRevert: (key) => textEditor?.revert(key),
     onDropProbe: (probe, x, y, dragKey) => {
-      if (!preview.holds(x, y)) {
+      // Over the preview, the answer stays the one it is shown at; an answer for another slot (an older drag, a layers row) is not reused.
+      const shown = preview.slot();
+      const same = !!lastProbeSlot && !!shown && lastProbeSlot.refKey === shown.refKey && lastProbeSlot.position === shown.position;
+      if (!(same && preview.holds(x, y))) {
         const dragged = dragKey === null ? null : (picker?.elementByKey(dragKey) ?? null);
         lastProbeSlot = dropSlotAt(win.document, x, y, dragged, (el) => picker?.keyOf(el) ?? null);
       }
       bridge.send({ type: 'cf:dropSlot', probe, slot: lastProbeSlot });
     },
     onPreview: (source, slot) => preview.show(source, slot),
-    onPreviewEnd: (keep) => preview.end(keep),
+    onPreviewEnd: (keep) => {
+      preview.end(keep);
+      lastProbeSlot = null;
+    },
     onForceState: (key, state) => {
       const el = key === null ? null : (picker?.elementByKey(key) ?? null);
       forcedKey = el && state ? key : null;
