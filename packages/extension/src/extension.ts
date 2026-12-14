@@ -107,6 +107,16 @@ export function activate(context: vscode.ExtensionContext): void {
       CodeframePanel.show({ extensionUri: context.extensionUri, root: s.root, state: s.state, proposals, readSync, isTracked, fetchMap: (runtime: RuntimeInfo) => fetchMap(runtime, realFetch) });
     }),
   );
+
+  // The Codeframe icon in the activity bar: an empty view whose welcome text has the "Open Canvas" button.
+  // Clicking the icon also opens (or reveals) the canvas.
+  const home = vscode.window.createTreeView('codeframe.home', { treeDataProvider: { getChildren: () => [], getTreeItem: (x: vscode.TreeItem) => x } });
+  context.subscriptions.push(
+    home,
+    home.onDidChangeVisibility((e) => {
+      if (e.visible) void vscode.commands.executeCommand('codeframe.open');
+    }),
+  );
 }
 
 export function deactivate(): void {}

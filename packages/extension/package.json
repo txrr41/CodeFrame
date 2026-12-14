@@ -38,7 +38,30 @@
           "markdownDescription": "%codeframe.pluginSource.description%"
         }
       }
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codeframe",
+          "title": "Codeframe",
+          "icon": "resources/codeframe.svg"
+        }
+      ]
+    },
+    "views": {
+      "codeframe": [
+        {
+          "id": "codeframe.home",
+          "name": "%codeframe.view.name%"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "codeframe.home",
+        "contents": "%codeframe.view.welcome%"
+      }
+    ]
   },
   "scripts": {
     "test": "vitest run",

@@ -1,5 +1,7 @@
 {
   "description": "Veja o seu site Vue rodando num canvas dentro do VS Code e vá de qualquer elemento até o código dele.",
   "codeframe.open.title": "Codeframe: Abrir canvas",
-  "codeframe.pluginSource.description": "Nome do pacote do plugin Vite do Codeframe, usado na instalação automática (import e comando de instalação). Em desenvolvimento local, instale o plugin pelo caminho manualmente e deixe aqui o nome do pacote."
+  "codeframe.pluginSource.description": "Nome do pacote do plugin Vite do Codeframe, usado na instalação automática (import e comando de instalação). Em desenvolvimento local, instale o plugin pelo caminho manualmente e deixe aqui o nome do pacote.",
+  "codeframe.view.name": "Canvas",
+  "codeframe.view.welcome": "Edite visualmente o seu site Vue rodando.\n[Abrir canvas](command:codeframe.open)\nO canvas abre ao lado do código. O projeto precisa do plugin Vite do Codeframe e do servidor de desenvolvimento rodando."
 }
