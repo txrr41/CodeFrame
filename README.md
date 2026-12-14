@@ -18,6 +18,7 @@ Phase 3A (structure), pre-release. The extension can display the running site, s
 
 - Change the structure of a template: drag an element on the canvas or in the layers tree to move it (Alt+Up/Down moves it among its siblings), duplicate it (Ctrl+D) and delete it (Delete).
 - Insert components from a palette, by click or by dragging them onto the canvas or into the layers tree. While dragging a palette item, rest the pointer on the Layers tab to open it (spring-loaded tab) and drop on a row.
+- See the result while dragging: the page shows the element already in its new place (live preview) and the rest of the layout moves aside. Nothing is written until you drop; Esc puts the page back.
 - Wrap an element in a flex container (row or column) or a grid, and unwrap it again. The layout is written with the project's style strategy.
 - Drops show where the element lands and an invalid indicator when the drop is not allowed.
 - When the last use of a component is deleted, it offers to remove the unused import.

@@ -97,6 +97,22 @@ describe('layers drag', () => {
     expect(wrapper.find('[data-drop]').exists()).toBe(false);
   });
 
+  it('a row drag previews the move in the page', async () => {
+    const wrapper = await setup();
+    const frame = wrapper.get('iframe').element as HTMLIFrameElement;
+    const runtimePost = vi.spyOn(frame.contentWindow!, 'postMessage');
+    const src = row(wrapper, 'h1#0').element;
+    ptr(src, 'pointerdown', 5, 5);
+    ptr(src, 'pointermove', 5, 30);
+    const y = over(wrapper, 'pp#0', 19);
+    ptr(src, 'pointermove', 6, y);
+    await flushPromises();
+    expect(row(wrapper, 'pp#0').attributes('data-drop')).toBe('after');
+    const sent = runtimePost.mock.calls.map((c) => c[0] as { type: string }).filter((m) => m.type === 'cf:preview');
+    expect(sent.at(-1)).toEqual({ type: 'cf:preview', source: { kind: 'move', key: 'h1#0' }, slot: { refKey: 'pp#0', position: 'after' } });
+    ptr(src, 'pointerup', 6, y);
+  });
+
   it('marks a descendant as invalid and sends nothing', async () => {
     const wrapper = await setup();
     const src = row(wrapper, 'pp#0').element;

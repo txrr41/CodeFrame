@@ -55,6 +55,20 @@ export function insertPlacement(selected: NodeRef | null, entries: Record<string
   return id ? { refId: id, position: 'after' } : null;
 }
 
+/** The key of the first node (document order) that is a use of the component `name`: a visible instance to copy for a preview. */
+export function sampleKeyFor(name: string, tree: TreeNode[], entries: Record<string, SourceEntry>): string | null {
+  const target = pascal(name);
+  const walk = (nodes: TreeNode[]): string | null => {
+    for (const n of nodes) {
+      if (n.useIds.some((id) => entries[id]?.kind === 'component' && pascal(entries[id]!.tag) === target)) return n.key;
+      const hit = walk(n.children);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return walk(tree);
+}
+
 /** How many times the component of `file` is used. */
 export function fileUsages(file: string, entries: Record<string, SourceEntry>): number {
   const name = (file.split('/').pop() ?? file).replace(/\.vue$/, '');

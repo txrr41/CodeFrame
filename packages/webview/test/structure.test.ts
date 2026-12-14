@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NodeRef, SourceEntry, TreeNode } from '@codeframe/core';
-import { containerId, fileUsages, insertPlacement, placementFor, siblingMove, structuralId } from '../src/structure';
+import { containerId, fileUsages, insertPlacement, placementFor, sampleKeyFor, siblingMove, structuralId } from '../src/structure';
 
 const entry = (id: string, tag: string, over: Partial<SourceEntry> = {}): SourceEntry => ({
   id,
@@ -67,6 +67,13 @@ describe('structure', () => {
     expect(insertPlacement(ref('k', 'bbroot', ['bb']), entries)).toEqual({ refId: 'bb', position: 'after' });
     expect(insertPlacement(ref('k', 'img'), entries)).toEqual({ refId: 'img', position: 'after' });
     expect(insertPlacement(null, entries)).toBeNull();
+  });
+
+  it('sampleKeyFor: the first node that uses the component, in document order', () => {
+    const t: TreeNode[] = [{ ...node(ref('r', 'a')), children: [node(ref('p', 'pp')), node(ref('k1', 'bbroot', ['bb'])), node(ref('k2', 'bbroot', ['bb']))] }];
+    expect(sampleKeyFor('BaseButton', t, entries)).toBe('k1');
+    expect(sampleKeyFor('base-button', t, entries)).toBe('k1');
+    expect(sampleKeyFor('Other', t, entries)).toBeNull();
   });
 
   it('a void tag is no container: a drop inside it is refused', () => {

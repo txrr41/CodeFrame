@@ -64,12 +64,12 @@ In `fixtures/vue-vite` with the dev server running:
 
 In `fixtures/vue-vite` with the dev server running, in Editar mode:
 
-1. Drag the `<h1>` on the canvas below the "Static text" paragraph. A drop indicator shows where it lands; `App.vue` changes only the order and the `<h1>` stays selected.
+1. Drag the `<h1>` on the canvas below the "Static text" paragraph. The page shows it in its new place while you drag (live preview); `App.vue` changes only the order and the `<h1>` stays selected.
 2. In the layers tree, drag the `<p>` above the `<h1>`. Hovering a collapsed tab while dragging opens it (spring-loaded).
 3. Select an element and press Alt+Up / Alt+Down: it moves one position among its siblings.
 4. Ctrl+D duplicates the selected element and selects the copy.
 5. Delete removes the selected element. Ctrl+Z restores it exactly.
-6. Insert from the palette by click (adds inside the selected container) and by dragging a component onto the canvas.
+6. Insert from the palette by click (adds inside the selected container) and by dragging a component onto the canvas. While dragging, the page shows the element in its new place (live preview, outlined in the accent colour); Esc puts the page back exactly as it was.
 7. Select the `<p>` and choose "Envolver em flex" (column): a `<div>` with a generated class appears, with `display: flex` in the `<style scoped>` block. "Desagrupar" on that `<div>` brings the `<p>` back.
 8. Select an element and choose "Envolver em grid": a `<div>` with `display: grid` wraps it. Then drag a palette item and rest the pointer on the Layers tab: it opens (spring-loaded), and dropping on a row inserts there.
 9. Drag the `<h1>` next to the PageHeader's title (the `<h1 class="page-header__title">`, whose template lives in PageHeader.vue): the indicator shows 'Can't drop here' and nothing is written. Dropping it into the middle of the BaseButton's `<button>` (the root of BaseButton.vue) acts on the instance instead: the `<h1>` lands after `<BaseButton>` in `App.vue`.

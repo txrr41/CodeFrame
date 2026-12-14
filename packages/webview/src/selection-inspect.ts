@@ -192,7 +192,8 @@ export function useSelectionInspect(opts: {
     return forItem || scope ? { forItem, scope } : null;
   }
 
-  async function apply(h: Held): Promise<void> {
+  /** True when the edit was written. */
+  async function apply(h: Held): Promise<boolean> {
     const key = selected.value?.key;
     failure.value = null;
     unusedImport.value = null;
@@ -217,25 +218,27 @@ export function useSelectionInspect(opts: {
     }
     // Even after a failure: the fields drop what was typed and show the real values again.
     inspect();
+    return r.ok;
   }
 
   /**
    * Sends an op on the selected node, unless it needs a confirmation first (see `needs`): then it waits
    * for `confirmPending`, and so does every op after it. `textKey`: the op carries text typed in the canvas.
+   * Resolves true when the edit was written now; false when it failed or waits for a confirmation.
    */
-  async function send(op: EditOp, textKey?: string): Promise<void> {
+  async function send(op: EditOp, textKey?: string): Promise<boolean> {
     const held: Held = textKey === undefined ? { op } : { op, textKey };
     if (pending.value.length) {
       pending.value = [...pending.value, held];
-      return;
+      return false;
     }
     const why = needs(op);
     if (why) {
       pending.value = [held];
       ask.value = why;
-      return;
+      return false;
     }
-    await apply(held);
+    return apply(held);
   }
 
   /** Remembers the answer, then sends the held ops in order (a later one may still need its own answer). */

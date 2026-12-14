@@ -62,6 +62,10 @@ const drag = useDragController({
   entries,
   targets: () => [...(layersPanel.value ? [layersPanel.value] : []), ...(canvas.value ? [canvas.value] : [])],
   send: (op) => selection.send(op),
+  preview: {
+    show: (source, slot) => canvas.value?.post({ type: 'cf:preview', source, slot }),
+    end: (keep) => canvas.value?.post({ type: 'cf:previewEnd', keep }),
+  },
 });
 /** Where a click on a palette item inserts: relative to the selection, in edit mode. */
 const insertAt = computed(() => (editing.value ? insertPlacement(selected.value, entries.value) : null));

@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue';
-import type { DropSlot, EditOp, InsertNode, NodeRef, Placement, Rect, SourceEntry, TreeNode } from '@codeframe/core';
-import { placementFor, structuralId } from './structure';
+import type { DropSlot, EditOp, InsertNode, NodeRef, Placement, PreviewSlot, PreviewSource, Rect, SourceEntry, TreeNode } from '@codeframe/core';
+import { placementFor, sampleKeyFor, structuralId } from './structure';
 
 export type DragSource = { kind: 'move'; node: NodeRef } | { kind: 'insert'; node: InsertNode };
 export type DragState = { source: DragSource; slot: DropSlot | null; valid: boolean; /** The slot is a layers row, not a place in the canvas. */ onRows?: boolean };
@@ -31,7 +31,10 @@ export function useDragController(opts: {
   tree: Ref<TreeNode[]>;
   entries: Ref<Record<string, SourceEntry>>;
   targets: () => DragTarget[];
-  send: (op: EditOp) => unknown;
+  /** Resolves true when the edit was written; false when it failed or waits for a confirmation. */
+  send: (op: EditOp) => Promise<boolean>;
+  /** The live preview in the page: where the dragged element would land, while the slot is valid. */
+  preview?: { show(source: PreviewSource, slot: PreviewSlot): void; end(keep: boolean): void };
   /** Tabs that open when the pointer rests on them during a drag. */
   spring?: { at(clientX: number, clientY: number): string | null; activate(id: string): void };
 }) {
@@ -45,6 +48,10 @@ export function useDragController(opts: {
   let probed: DragTarget | null = null;
   /** The pointer drives this drag (palette or layers), not the runtime. */
   let pointerDriven = false;
+  /** The label of the item dragged from the palette (shown by a preview box). */
+  let dragLabel = '';
+  /** What the page shows now, as a key, or null: messages go out only on a change. */
+  let shown: string | null = null;
   /** The tab the pointer rests on, waiting to open. */
   const spring = ref<string | null>(null);
   let springTimer: ReturnType<typeof setTimeout> | undefined;
@@ -98,13 +105,48 @@ export function useDragController(opts: {
     return { ...slot, position: 'after', line: { x: l.x, y: l.y + l.height - LINE, width: l.width, height: LINE } };
   }
 
+  function previewSource(source: DragSource): PreviewSource {
+    if (source.kind === 'move') return { kind: 'move', key: source.node.key };
+    const node = source.node;
+    const sampleKey = node.type === 'component' ? sampleKeyFor(node.name, opts.tree.value, opts.entries.value) : null;
+    return { kind: 'insert', node, label: dragLabel, sampleKey };
+  }
+
+  /** Brings the page's preview in line with the state: shown while the slot is valid, gone otherwise. */
+  function syncPreview() {
+    const s = state.value;
+    if (s?.slot && s.valid) {
+      const source = previewSource(s.source);
+      const slot: PreviewSlot = { refKey: s.slot.refKey, position: s.slot.position };
+      const key = JSON.stringify([source, slot]);
+      if (key === shown) return;
+      shown = key;
+      opts.preview?.show(source, slot);
+    } else endPreview(false);
+  }
+  function endPreview(keep: boolean) {
+    if (shown === null) return;
+    shown = null;
+    opts.preview?.end(keep);
+  }
+
+  /** Sends the drop's edit; the preview stays until the page shows the result, or goes if the edit is not written. */
+  function commit(op: EditOp) {
+    endPreview(true);
+    void opts.send(op).then((ok) => {
+      if (!ok) opts.preview?.end(false);
+    });
+  }
+
   function set(source: DragSource, slot: DropSlot | null, onRows = false) {
     state.value = { source, slot, valid: !!slot && placeOf(source, slot) !== null, ...(onRows ? { onRows } : {}) };
+    syncPreview();
   }
 
   const indicator = computed<DropIndicator | null>(() => {
     const s = state.value;
-    return s?.slot && !s.onRows ? { line: s.slot.line, valid: s.valid, inside: s.slot.position === 'inside' } : null;
+    // A valid slot in the canvas is shown by the live preview in the page; only an invalid one gets a mark here.
+    return s?.slot && !s.onRows && !s.valid ? { line: s.slot.line, valid: false, inside: s.slot.position === 'inside' } : null;
   });
 
   /** The layers row under the pointer and where in it the drop would go, to show on that row. */
@@ -119,6 +161,7 @@ export function useDragController(opts: {
     const node = find(key);
     if (!node || !slot) {
       if (state.value?.source.kind === 'move') state.value = null;
+      syncPreview();
       return;
     }
     set({ kind: 'move', node: toRef(node) }, atInstance(slot));
@@ -128,11 +171,12 @@ export function useDragController(opts: {
     const node = find(key);
     const slot = atInstance(dropped);
     state.value = null;
-    if (!node) return;
+    if (!node) return endPreview(false);
     const source: DragSource = { kind: 'move', node: toRef(node) };
     const place = placeOf(source, slot);
     const id = structuralId(node);
-    if (place && id) void opts.send({ kind: 'move', id, refId: place.refId, position: place.position });
+    if (place && id) commit({ kind: 'move', id, refId: place.refId, position: place.position });
+    else endPreview(false);
   }
 
   // --- inserting from the palette: the pointer drives it ---
@@ -166,6 +210,7 @@ export function useDragController(opts: {
   function start(source: DragSource, label: string, x: number, y: number): void {
     reset();
     pointerDriven = true;
+    dragLabel = label;
     state.value = { source, slot: null, valid: false };
     ghost.value = { x, y, label };
     window.addEventListener('keydown', onKeydown, true);
@@ -239,6 +284,7 @@ export function useDragController(opts: {
 
   function reset() {
     state.value = null;
+    endPreview(false);
     ghost.value = null;
     inflightAt = null;
     probed = null;
@@ -267,11 +313,11 @@ export function useDragController(opts: {
     const inside = !!current && current.containsPoint(x, y);
     if (inside && pointerDriven && s?.slot && s.valid) {
       const place = placeOf(s.source, s.slot);
-      if (place && s.source.kind === 'insert') void opts.send({ kind: 'insert', id: place.refId, position: place.position, node: s.source.node });
+      if (place && s.source.kind === 'insert') commit({ kind: 'insert', id: place.refId, position: place.position, node: s.source.node });
       else if (place && s.source.kind === 'move') {
         const node = find(s.source.node.key);
         const id = node ? structuralId(node) : undefined;
-        if (id) void opts.send({ kind: 'move', id, refId: place.refId, position: place.position });
+        if (id) commit({ kind: 'move', id, refId: place.refId, position: place.position });
       }
     }
     reset();

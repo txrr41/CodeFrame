@@ -33,6 +33,11 @@ function ptr(el: Element, type: string, clientX: number, clientY: number) {
   Object.defineProperty(e, 'pointerId', { value: 1 });
   el.dispatchEvent(e);
 }
+type Post = { mock: { calls: unknown[][] } };
+const probesOf = (post: Post) => post.mock.calls.map((c) => c[0] as { type: string; probe: number }).filter((m) => m.type === 'cf:dropProbe');
+/** The preview messages sent to the runtime, in order. */
+const previews = (post: Post) =>
+  post.mock.calls.map((c) => c[0] as { type: string }).filter((m) => m.type === 'cf:preview' || m.type === 'cf:previewEnd');
 const rect = { left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800, x: 0, y: 0, toJSON: () => ({}) };
 
 describe('canvas drag', () => {
@@ -69,22 +74,49 @@ describe('canvas drag', () => {
     return { w: wrapper, runtimePost, fromRuntime };
   }
 
-  it('shows a valid indicator for a slot in the same file and moves on drop', async () => {
-    const { w: wrapper, fromRuntime } = await setup();
+  it('previews a valid slot in the page instead of a line, moves on drop and keeps the preview', async () => {
+    const { w: wrapper, runtimePost, fromRuntime } = await setup();
     fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
     await flushPromises();
-    expect(wrapper.get('[data-test=drop-indicator]').attributes('data-valid')).toBe('true');
+    expect(wrapper.find('[data-test=drop-indicator]').exists()).toBe(false);
+    expect(previews(runtimePost)).toEqual([{ type: 'cf:preview', source: { kind: 'move', key: 'pp#0' }, slot: { refKey: 'lili#0', position: 'after' } }]);
     fromRuntime({ type: 'cf:drop', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
     await flushPromises();
     expect(ops()).toEqual([{ kind: 'move', id: 'pp', refId: 'lili', position: 'after' }]);
     expect(wrapper.find('[data-test=drop-indicator]').exists()).toBe(false);
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:previewEnd', keep: true });
+    expect(previews(runtimePost).filter((m) => m.type === 'cf:previewEnd')).toHaveLength(1);
+  });
+
+  it('a refused drop takes the preview away at once', async () => {
+    const { runtimePost, fromRuntime } = await setup();
+    fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
+    fromRuntime({ type: 'cf:drop', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
+    await flushPromises();
+    const edit = posted.find((m) => (m as { type: string }).type === 'edit') as { requestId: number };
+    ext({ type: 'editResult', requestId: edit.requestId, ok: false, reason: 'unsupported', detail: 'ifChain' });
+    await flushPromises();
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:previewEnd', keep: false });
+  });
+
+  it('a drop that waits for a confirmation takes the preview away', async () => {
+    const { runtimePost, fromRuntime } = await setup();
+    ext({ type: 'map', entries: entries.map((e) => (e.id === 'lili' ? { ...e, inFor: true } : e)) });
+    await flushPromises();
+    fromRuntime({ type: 'cf:dragOver', key: 'lili#0', slot: { refKey: 'pp#0', position: 'before', line } });
+    fromRuntime({ type: 'cf:drop', key: 'lili#0', slot: { refKey: 'pp#0', position: 'before', line } });
+    await flushPromises();
+    expect(ops()).toEqual([]);
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:previewEnd', keep: false });
   });
 
   it('shows an invalid indicator with a label when the slot is in another file, and drops nothing', async () => {
-    const { w: wrapper, fromRuntime } = await setup();
+    const { w: wrapper, runtimePost, fromRuntime } = await setup();
+    fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
     const slot = { refKey: 'bbin#0', position: 'before', line };
     fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot });
     await flushPromises();
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:previewEnd', keep: false });
     const ind = wrapper.get('[data-test=drop-indicator]');
     expect(ind.attributes('data-valid')).toBe('false');
     expect(ind.text()).toContain(t('drop.invalid'));
@@ -94,14 +126,12 @@ describe('canvas drag', () => {
   });
 
   it('a drop inside a component root lands after its use, like the click path', async () => {
-    const { w: wrapper, fromRuntime } = await setup();
+    const { runtimePost, fromRuntime } = await setup();
     const box = { x: 10, y: 20, width: 100, height: 40 };
     const slot = { refKey: 'bbn#0', position: 'inside', line: box };
     fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot });
     await flushPromises();
-    const ind = wrapper.get('[data-test=drop-indicator]');
-    expect(ind.attributes('data-valid')).toBe('true');
-    expect(ind.classes()).not.toContain('is-inside');
+    expect(previews(runtimePost)).toEqual([{ type: 'cf:preview', source: { kind: 'move', key: 'pp#0' }, slot: { refKey: 'bbn#0', position: 'after' } }]);
     fromRuntime({ type: 'cf:drop', key: 'pp#0', slot });
     await flushPromises();
     expect(ops()).toEqual([{ kind: 'move', id: 'pp', refId: 'bb', position: 'after' }]);
@@ -132,7 +162,10 @@ describe('canvas drag', () => {
     expect(wrapper.find('[data-test=drag-ghost]').exists()).toBe(true);
     fromRuntime({ type: 'cf:dropSlot', probe: probes[0]!.probe, slot: { refKey: 'lili#0', position: 'before', line } });
     await flushPromises();
-    expect(wrapper.get('[data-test=drop-indicator]').attributes('data-valid')).toBe('true');
+    expect(wrapper.find('[data-test=drop-indicator]').exists()).toBe(false);
+    expect(previews(runtimePost)).toEqual([
+      { type: 'cf:preview', source: { kind: 'insert', node: { type: 'element', tag: 'p', text: 'Text' }, label: expect.any(String), sampleKey: null }, slot: { refKey: 'lili#0', position: 'before' } },
+    ]);
     ptr(item.element, 'pointerup', 300, 200);
     await flushPromises();
     expect(ops()).toEqual([{ kind: 'insert', id: 'lili', position: 'before', node: { type: 'element', tag: 'p', text: 'Text' } }]);
@@ -140,18 +173,21 @@ describe('canvas drag', () => {
   });
 
   it('cancels a palette drag with Escape', async () => {
-    const { w: wrapper, fromRuntime } = await setup();
+    const { w: wrapper, runtimePost, fromRuntime } = await setup();
     await wrapper.get('[role=tab][data-tab=layers]').trigger('click');
     await wrapper.get('[role=treeitem][data-key="pp#0"]').trigger('click');
     await wrapper.get('[role=tab][data-tab=components]').trigger('click');
     const item = wrapper.get('[data-item="p"]');
     ptr(item.element, 'pointerdown', 5, 5);
     ptr(item.element, 'pointermove', 300, 200);
-    fromRuntime({ type: 'cf:dropSlot', probe: 1, slot: { refKey: 'lili#0', position: 'before', line } });
+    fromRuntime({ type: 'cf:dropSlot', probe: probesOf(runtimePost)[0]!.probe, slot: { refKey: 'lili#0', position: 'before', line } });
+    await flushPromises();
+    expect(previews(runtimePost).at(-1)).toMatchObject({ type: 'cf:preview' });
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     ptr(item.element, 'pointerup', 300, 200);
     await flushPromises();
     expect(ops()).toEqual([]);
+    expect(previews(runtimePost).at(-1)).toEqual({ type: 'cf:previewEnd', keep: false });
   });
 
   async function selectP(wrapper: VueWrapper) {
@@ -160,7 +196,6 @@ describe('canvas drag', () => {
     await wrapper.get('[role=tab][data-tab=components]').trigger('click');
     return wrapper.get('[data-item="p"]');
   }
-  const probesOf = (post: { mock: { calls: unknown[][] } }) => post.mock.calls.map((c) => c[0] as { type: string; probe: number }).filter((m) => m.type === 'cf:dropProbe');
 
   it('ignores a late probe answer after the pointer left the canvas and does not insert outside', async () => {
     const { w: wrapper, runtimePost, fromRuntime } = await setup();
@@ -200,7 +235,7 @@ describe('canvas drag', () => {
 
   it('drops the indicator when the page reloads mid move', async () => {
     const { w: wrapper, fromRuntime } = await setup();
-    fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: { refKey: 'lili#0', position: 'after', line } });
+    fromRuntime({ type: 'cf:dragOver', key: 'pp#0', slot: { refKey: 'bbin#0', position: 'after', line } });
     await flushPromises();
     expect(wrapper.find('[data-test=drop-indicator]').exists()).toBe(true);
     await wrapper.get('iframe').trigger('load');
