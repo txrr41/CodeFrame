@@ -1,4 +1,4 @@
-import type { EditFailure, EditOp, HistoryState, InspectData, NodeInfo, Placement, PseudoState } from './edit.js';
+import type { EditFailure, EditOp, HistoryState, InsertNode, InspectData, NodeInfo, Placement, PseudoState } from './edit.js';
 import type { SourceEntry } from './ids.js';
 import type { RuntimeInfo } from './runtime-info.js';
 import type { StatusItem } from './status.js';
@@ -44,7 +44,19 @@ export type HostToRuntime =
   | { type: 'cf:forceState'; key: string | null; state: PseudoState | null }
   /** The last `cf:textCommit` for `key` was not written (cancelled or failed): put the old text back. */
   | { type: 'cf:textRevert'; key: string }
-  | { type: 'cf:dropProbe'; probe: number; x: number; y: number; dragKey: string | null };
+  | { type: 'cf:dropProbe'; probe: number; x: number; y: number; dragKey: string | null }
+  /** Shows, in the page, the dragged element (or the palette item) at `slot`: a runtime-owned copy, the original hidden. */
+  | { type: 'cf:preview'; source: PreviewSource; slot: PreviewSlot }
+  /** Ends the preview: now (`keep: false`), or once the page changes after a drop (`keep: true`, at most 2 s). */
+  | { type: 'cf:previewEnd'; keep: boolean };
+
+/** What a live drag preview shows: a node of the page being moved, or a palette item (`sampleKey`: a visible instance to copy). */
+export type PreviewSource =
+  | { kind: 'move'; key: string }
+  | { kind: 'insert'; node: InsertNode; label: string; sampleKey: string | null };
+
+/** Where the preview goes, relative to the element of `refKey`. */
+export type PreviewSlot = { refKey: string; position: Placement };
 
 /** Webview para a extensão. */
 export type WebviewToExt =
